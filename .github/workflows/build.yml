@@ -43,8 +43,8 @@ jobs:
           cd "$SRC_DIR"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
-          curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/k10a40.xml -o .repo/local_manifests/k10a40.xml
-          head -n 5 .repo/local_manifests/k10a40.xml
+          curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml -o .repo/local_manifests/K10a40.xml
+          head -n 5 .repo/local_manifests/K10a40.xml
           repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j$(nproc --all)
 
       - name: Compile ROM Zip
