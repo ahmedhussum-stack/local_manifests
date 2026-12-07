@@ -31,11 +31,14 @@ jobs:
             xsltproc zip zlib1g-dev python3
 
       - name: Configure Git & Sync LineageOS 15.1
+        shell: bash
         run: |
+          set -e
           git config --global user.name "ahmedhussum-stack"
           git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
-          mkdir -p /github/workspace/lineage
-          cd /github/workspace/lineage
+          SRC_DIR="$GITHUB_WORKSPACE/lineage"
+          mkdir -p "$SRC_DIR"
+          cd "$SRC_DIR"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
           curl -sSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/roomservice.xml -o .repo/local_manifests/roomservice.xml || true
@@ -45,7 +48,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          cd /github/workspace/lineage
+          cd "$GITHUB_WORKSPACE/lineage"
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
@@ -55,7 +58,7 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: lineage-15.1-K10a40-rom
-          path: /github/workspace/lineage/out/target/product/K10a40/*.zip
+          path: ${{ github.workspace }}/lineage/out/target/product/K10a40/*.zip
           if-no-files-found: ignore
 
       - name: Stop containers
