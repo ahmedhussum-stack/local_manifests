@@ -51,19 +51,9 @@ jobs:
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/lineage"
-          sed -i 's/\r$//' device/lenovo/K10a40/AndroidProducts.mk device/lenovo/K10a40/lineage_K10a40.mk device/lenovo/K10a40/device_K10a40.mk device/lenovo/K10a40/BoardConfig.mk device/lenovo/K10a40/vendorsetup.sh 2>/dev/null || true
-          echo "=== vendor/lenovo/K10a40 contents ==="
-          ls -la vendor/lenovo/K10a40 2>&1 || true
-          echo "=== device/lenovo/K10a40/board contents ==="
-          ls -la device/lenovo/K10a40/board 2>&1 || true
-          if [ ! -f vendor/lenovo/K10a40/K10a40-vendor.mk ]; then
-            VENDOR_MK=$(find vendor/lenovo/K10a40 -maxdepth 2 -name "*-vendor.mk" 2>/dev/null | head -n 1)
-            if [ -n "$VENDOR_MK" ]; then
-              sed -i "s|vendor/lenovo/K10a40/K10a40-vendor.mk|$VENDOR_MK|g" device/lenovo/K10a40/device_K10a40.mk
-            else
-              sed -i 's/\$(call inherit-product, vendor\/lenovo\/K10a40\/K10a40-vendor.mk)/$(call inherit-product-if-exists, vendor\/lenovo\/K10a40\/K10a40-vendor.mk)/g' device/lenovo/K10a40/device_K10a40.mk
-            fi
-          fi
+          find device/lenovo/K10a40 vendor/lenovo/K10a40 -name "*.mk" -exec sed -i 's/\r$//' {} + 2>/dev/null || true
+          echo "=== product_config.mk around line 238 ==="
+          nl -ba build/core/product_config.mk | sed -n '220,245p'
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
