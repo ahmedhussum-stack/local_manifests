@@ -40,8 +40,9 @@ jobs:
         run: |
           cd /github/workspace/lineage
           export USE_CCACHE=1
+          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G"
           source build/envsetup.sh
-          breakfast K10a40
+          lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc)
 
       - name: Upload ROM Artifact
