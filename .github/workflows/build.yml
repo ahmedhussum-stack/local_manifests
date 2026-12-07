@@ -51,10 +51,13 @@ jobs:
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/lineage"
-          ls -la device/lenovo/K10a40
-          if [ ! -f vendor/lineage/config/common_mini_phone.mk ] && [ -f device/lenovo/K10a40/lineage_K10a40.mk ]; then
-            sed -i 's|vendor/lineage/config/common_mini_phone.mk|vendor/lineage/config/common.mk|g' device/lenovo/K10a40/lineage_K10a40.mk
-          fi
+          sed -i 's/\r$//' device/lenovo/K10a40/AndroidProducts.mk device/lenovo/K10a40/lineage_K10a40.mk device/lenovo/K10a40/device_K10a40.mk device/lenovo/K10a40/vendorsetup.sh 2>/dev/null || true
+          echo "=== AndroidProducts.mk ==="
+          cat device/lenovo/K10a40/AndroidProducts.mk
+          echo "=== lineage_K10a40.mk ==="
+          cat device/lenovo/K10a40/lineage_K10a40.mk
+          echo "=== vendorsetup.sh ==="
+          cat device/lenovo/K10a40/vendorsetup.sh
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
