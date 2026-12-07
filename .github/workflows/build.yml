@@ -44,7 +44,6 @@ jobs:
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
           curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml -o .repo/local_manifests/K10a40.xml
-          head -n 5 .repo/local_manifests/K10a40.xml
           repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j$(nproc --all)
 
       - name: Compile ROM Zip
@@ -52,6 +51,38 @@ jobs:
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/lineage"
+          mkdir -p device/lenovo/K10a40
+          cat <<'EOF' > device/lenovo/K10a40/AndroidProducts.mk
+          PRODUCT_MAKEFILES := \
+              $(LOCAL_DIR)/lineage_K10a40.mk
+          EOF
+          if [ ! -f device/lenovo/K10a40/lineage_K10a40.mk ]; then
+            cat <<'EOF' > device/lenovo/K10a40/lineage_K10a40.mk
+          $(call inherit-product, device/lenovo/K10a40/device_K10a40.mk)
+          $(call inherit-product, vendor/lineage/config/common_mini_phone.mk)
+
+          TARGET_SCREEN_WIDTH := 480
+          TARGET_SCREEN_HEIGHT := 854
+          TARGET_BOOTANIMATION_HALF_RES := true
+
+          PRODUCT_GMS_CLIENTID_BASE := android-lenovo
+          PRODUCT_DEVICE := K10a40
+          PRODUCT_NAME := lineage_K10a40
+          PRODUCT_BRAND := Lenovo
+          PRODUCT_MANUFACTURER := Lenovo
+          PRODUCT_MODEL := Lenovo K10a40
+          PRODUCT_RELEASE_NAME := K10a40
+
+          PRODUCT_BUILD_PROP_OVERRIDES += \
+              PRODUCT_NAME=K10a40
+
+          $(call inherit-product, build/target/product/go_defaults.mk)
+
+          PRODUCT_PROPERTY_OVERRIDES += \
+              ro.config.low_ram=true \
+              dalvik.vm.heapsize=256m
+          EOF
+          fi
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
