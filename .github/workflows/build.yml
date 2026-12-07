@@ -46,14 +46,12 @@ jobs:
           curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml -o .repo/local_manifests/K10a40.xml
           repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j$(nproc --all)
 
-      - name: Compile ROM Zip
+      - name: Remove Duplicate Board Files & Compile ROM Zip
         shell: bash
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/lineage"
-          find device/lenovo/K10a40 vendor/lenovo/K10a40 -name "*.mk" -exec sed -i 's/\r$//' {} + 2>/dev/null || true
-          echo "=== product_config.mk around line 238 ==="
-          nl -ba build/core/product_config.mk | sed -n '220,245p'
+          rm -f device/lenovo/K10a40/board/*_2.mk
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
