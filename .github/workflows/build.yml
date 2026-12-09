@@ -96,8 +96,14 @@ jobs:
           java -version
           source build/envsetup.sh
           if ! lunch lineage_${DEVICE}-${BUILD_VARIANT}; then
-            echo "=== Matching K10a40 makefiles across tree ==="
-            grep -rn "K10a40" device/lenovo/K10a40/ vendor/lenovo/K10a40/ build/make/core/ build/core/ 2>/dev/null | head -n 80 || true
+            echo "=== AndroidProducts.mk ==="
+            nl -ba device/lenovo/K10a40/AndroidProducts.mk || true
+            echo "=== lineage_K10a40.mk ==="
+            nl -ba device/lenovo/K10a40/lineage_K10a40.mk || true
+            echo "=== Direct product_config check ==="
+            build/core/envsetup.sh
+            TARGET_PRODUCT=lineage_${DEVICE} TARGET_BUILD_VARIANT=${BUILD_VARIANT} \
+              make -f build/core/config.mk dumpvar-abs_product_config_mk || true
             echo "::error::lunch failed"
             exit 1
           fi
