@@ -63,6 +63,7 @@ jobs:
           set -euo pipefail
           git config --global user.name "ahmedhussum-stack"
           git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
+          test -f "$GITHUB_WORKSPACE/K10a40.xml" || { echo "::error::K10a40.xml not found in the repo root"; exit 1; }
           SRC_DIR="$GITHUB_WORKSPACE/lineage"
           mkdir -p "$SRC_DIR"
           cd "$SRC_DIR"
@@ -86,7 +87,8 @@ jobs:
       - name: Compile ROM zip
         shell: bash
         run: |
-          set -euo pipefail
+          # No `set -u`: Android's envsetup.sh/lunch read unset variables on purpose.
+          set -eo pipefail
           export LC_ALL=C
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
           export PATH="$JAVA_HOME/bin:$PATH"
@@ -99,8 +101,12 @@ jobs:
           java -version
           source build/envsetup.sh
           if ! lunch lineage_${DEVICE}-${BUILD_VARIANT}; then
-            echo "=== device_K10a40.mk ==="
-            nl -ba device/lenovo/K10a40/device_K10a40.mk | head -n 85 || true
+            echo "=== AndroidProducts.mk files the build system can see ==="
+            find -L device -maxdepth 6 -name AndroidProducts.mk | sort
+            echo "=== device/lenovo/${DEVICE}/AndroidProducts.mk ==="
+            cat -A "device/lenovo/${DEVICE}/AndroidProducts.mk" || true
+            echo "=== device root ==="
+            ls -la "device/lenovo/${DEVICE}" | head -n 40
             echo "::error::lunch failed"
             exit 1
           fi
