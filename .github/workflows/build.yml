@@ -59,10 +59,15 @@ jobs:
           export LC_ALL=C
           cd "$GITHUB_WORKSPACE/lineage"
           rm -f device/lenovo/K10a40/board/*_2.mk device/lenovo/K10a40/*\(*\).mk
-          echo "=== vendor/lenovo/K10a40 files ==="
-          ls -la vendor/lenovo/K10a40 || true
-          echo "=== inherit-product lines in device_K10a40.mk & vendor ==="
-          grep -rn "inherit-product" device/lenovo/K10a40/ vendor/lenovo/K10a40/ || true
+          echo "=== device/lenovo/K10a40 directory ==="
+          ls -la device/lenovo/K10a40 device/lenovo/K10a40/bootanimation || true
+          echo "=== all AndroidProducts.mk matching K10a40 ==="
+          grep -rn "lineage_K10a40" device/ vendor/ build/ || true
+          echo "=== K10a40-vendor.mk & K10a40-vendor-blobs.mk ==="
+          cat vendor/lenovo/K10a40/K10a40-vendor.mk
+          cat vendor/lenovo/K10a40/K10a40-vendor-blobs.mk
+          echo "=== product_config.mk around line 238 ==="
+          sed -n '215,245p' build/core/product_config.mk
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
