@@ -60,7 +60,7 @@ jobs:
       - name: Configure Git and sync LineageOS 15.1
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
           git config --global user.name "ahmedhussum-stack"
           git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
           SRC_DIR="$GITHUB_WORKSPACE/lineage"
@@ -79,13 +79,14 @@ jobs:
       - name: Sanitize and verify device & vendor trees
         shell: bash
         run: |
-          set -e
+          set -euo pipefail
           sed -i 's/\r$//' "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh"
           bash "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" "$GITHUB_WORKSPACE"
 
       - name: Compile ROM zip
         shell: bash
         run: |
+          set -euo pipefail
           export LC_ALL=C
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
           export PATH="$JAVA_HOME/bin:$PATH"
