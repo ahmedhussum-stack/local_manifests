@@ -6,39 +6,56 @@ on:
     branches:
       - main
 
+env:
+  DEVICE: K10a40
+  BUILD_VARIANT: userdebug
+
 jobs:
   build:
-    runs-on: ubuntu-latest
-    steps:
-      - name: Free Runner Disk Space
-        run: |
-          sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache /usr/local/lib/android /usr/local/share/boost
-          sudo docker image prune --all --force || true
-          df -h
+    # 22.04 is the oldest hosted runner left; 24.04 (ubuntu-latest) is too new
+    # for the Android 8.1 host toolchain.
+    runs-on: ubuntu-22.04
+    timeout-minutes: 360
 
-      - name: Install LineageOS 15.1 Build Dependencies & Python 2.7
+    steps:
+      - name: Free runner disk space
+        run: |
+          sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache \
+            /usr/local/lib/android /usr/local/share/boost /usr/share/swift
+          sudo docker image prune --all --force || true
+          df -h /
+
+      - name: Install build dependencies, JDK 8 and Python 2.7
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git gnupg gperf imagemagick libncurses5-dev libssl-dev \
-            libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
-            xsltproc zip zlib1g-dev python3 wget ca-certificates
+            git git-lfs gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+            lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libtinfo5 \
+            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
+            schedtool squashfs-tools xsltproc zip zlib1g-dev unzip python3 wget \
+            ca-certificates openjdk-8-jdk libffi-dev libbz2-dev libreadline-dev \
+            libsqlite3-dev
+
+          # Jack server needs TLSv1/1.1 enabled on newer OpenJDK 8 builds
+          sudo sed -i -e 's/ TLSv1,//' -e 's/ TLSv1.1,//' \
+            /etc/java-8-openjdk/security/java.security || true
 
           wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
           tar -xzf Python-2.7.18.tgz
           cd Python-2.7.18
           ./configure --prefix=/usr/local CFLAGS="-std=gnu17"
-          make -j$(nproc)
+          make -j"$(nproc)"
           sudo make altinstall
           sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
           cd ..
           rm -rf Python-2.7.18 Python-2.7.18.tgz
+          python --version
 
           curl -sSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
           sudo chmod a+rx /usr/local/bin/repo
 
-      - name: Configure Git & Sync LineageOS 15.1
+      - name: Configure Git and sync LineageOS 15.1
         shell: bash
         run: |
           set -e
@@ -49,30 +66,68 @@ jobs:
           cd "$SRC_DIR"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
-          curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml -o .repo/local_manifests/K10a40.xml
-          repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j4
+          curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml \
+            -o .repo/local_manifests/K10a40.xml
+          cat .repo/local_manifests/K10a40.xml
+          for i in 1 2 3; do
+            repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j4 && break
+            echo "Sync attempt $i failed, retrying..."; sleep 15
+          done
+          df -h /
 
-      - name: Clean & Compile ROM Zip
+      - name: Check device tree (fails early with a clear message)
         shell: bash
         run: |
-          set -e
-          export LC_ALL=C
-          cd "$GITHUB_WORKSPACE/lineage"
-          rm -f device/lenovo/K10a40/board/*_2.mk device/lenovo/K10a40/*\(*\).mk
-          . build/envsetup.sh
-          lunch lineage_K10a40-userdebug
-          mka bacon -j$(nproc --all)
+          cd "$GITHUB_WORKSPACE/lineage/device/lenovo/K10a40"
+          echo "=== files in device root ==="; ls -la
 
-      - name: Upload ROM Artifact
+          echo "=== stray duplicate-looking files (e.g. 'Name (3).mk', 'Name_2.mk') ==="
+          find . -maxdepth 2 \( -name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*' \) -print || true
+
+          missing=0
+          for f in AndroidProducts.mk lineage_K10a40.mk device_K10a40.mk BoardConfig.mk vendorsetup.sh; do
+            if [ ! -f "$f" ]; then echo "::error::MISSING required file: $f (check exact name and case)"; missing=1; fi
+          done
+          [ "$missing" = 0 ] || exit 1
+
+          echo "=== AndroidProducts.mk ===";    cat -A AndroidProducts.mk
+          echo "=== lineage_K10a40.mk (head) ==="; head -n 40 lineage_K10a40.mk | cat -A
+          echo "=== junk check in .mk files ==="
+          if grep -nE '^```|\[cite' *.mk board/*.mk 2>/dev/null; then
+            echo "::error::Stray markdown/citation text found in a .mk file (see lines above)"; exit 1
+          fi
+
+      - name: Compile ROM zip
+        shell: bash
+        run: |
+          export LC_ALL=C
+          export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+          ccache -M 20G
+          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
+          export ALLOW_MISSING_DEPENDENCIES=true
+          cd "$GITHUB_WORKSPACE/lineage"
+          java -version
+          # envsetup/lunch use unset variables internally; do not use set -e/-u around them
+          source build/envsetup.sh
+          lunch lineage_${DEVICE}-${BUILD_VARIANT} || { echo "::error::lunch failed"; exit 1; }
+          mka bacon -j"$(nproc --all)" 2>&1 | tee build.log
+          test "${PIPESTATUS[0]}" -eq 0
+
+      - name: Upload build log
         if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: build-log
+          path: ${{ github.workspace }}/lineage/build.log
+          if-no-files-found: ignore
+
+      - name: Upload ROM artifact
+        if: success()
         uses: actions/upload-artifact@v4
         with:
           name: lineage-15.1-K10a40-rom
           path: ${{ github.workspace }}/lineage/out/target/product/K10a40/*.zip
-          if-no-files-found: ignore
-
-      - name: Stop containers
-        if: always()
-        run: |
-          docker ps -aq | xargs -r docker rm -f || true
-          docker network prune -f || true
+          if-no-files-found: error
