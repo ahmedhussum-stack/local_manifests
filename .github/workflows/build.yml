@@ -42,7 +42,7 @@ jobs:
           sudo sed -i -e 's/ TLSv1,//' -e 's/ TLSv1.1,//' \
             /etc/java-8-openjdk/security/java.security || true
 
-          wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
+          wget -q [https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz](https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz)
           tar -xzf Python-2.7.18.tgz
           cd Python-2.7.18
           ./configure --prefix=/usr/local CFLAGS="-std=gnu17"
@@ -53,7 +53,7 @@ jobs:
           rm -rf Python-2.7.18 Python-2.7.18.tgz
           python --version
 
-          curl -sSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
+          curl -sSL [https://storage.googleapis.com/git-repo-downloads/repo](https://storage.googleapis.com/git-repo-downloads/repo) | sudo tee /usr/local/bin/repo > /dev/null
           sudo chmod a+rx /usr/local/bin/repo
 
       - name: Configure Git and sync LineageOS 15.1
@@ -65,7 +65,7 @@ jobs:
           SRC_DIR="$GITHUB_WORKSPACE/lineage"
           mkdir -p "$SRC_DIR"
           cd "$SRC_DIR"
-          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
+          repo init -u [https://github.com/LineageOS/android.git](https://github.com/LineageOS/android.git) -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
           cp "$GITHUB_WORKSPACE/K10a40.xml" .repo/local_manifests/K10a40.xml
           cat .repo/local_manifests/K10a40.xml
@@ -96,12 +96,8 @@ jobs:
           java -version
           source build/envsetup.sh
           if ! lunch lineage_${DEVICE}-${BUILD_VARIANT}; then
-            echo "=== Check inherited makefiles ==="
-            ls -la vendor/lineage/config/common.mk device/lenovo/K10a40/device_K10a40.mk vendor/lenovo/K10a40/K10a40-vendor.mk || true
-            echo "=== vendorsetup.sh ==="
-            nl -ba device/lenovo/K10a40/vendorsetup.sh || true
-            echo "=== device_K10a40.mk (first 80 lines) ==="
-            nl -ba device/lenovo/K10a40/device_K10a40.mk | head -n 80 || true
+            echo "=== device_K10a40.mk ==="
+            nl -ba device/lenovo/K10a40/device_K10a40.mk | head -n 85 || true
             echo "::error::lunch failed"
             exit 1
           fi
