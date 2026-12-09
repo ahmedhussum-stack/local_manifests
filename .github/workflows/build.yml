@@ -25,11 +25,11 @@ jobs:
             libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
             xsltproc zip zlib1g-dev python3 wget ca-certificates
 
-          # Build Python 2.7.18 (required by LineageOS 15.1 build system)
+          # Build Python 2.7.18 using C17 standard so 'false'/'true' enums compile
           wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
           tar -xzf Python-2.7.18.tgz
           cd Python-2.7.18
-          ./configure --prefix=/usr/local
+          ./configure --prefix=/usr/local CFLAGS="-std=gnu17"
           make -j$(nproc)
           sudo make altinstall
           sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
