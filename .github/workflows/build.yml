@@ -16,6 +16,9 @@ jobs:
     timeout-minutes: 360
 
     steps:
+      - name: Checkout manifest repo
+        uses: actions/checkout@v4
+
       - name: Free runner disk space
         run: |
           sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache \
@@ -43,7 +46,7 @@ jobs:
           tar -xzf Python-2.7.18.tgz
           cd Python-2.7.18
           ./configure --prefix=/usr/local CFLAGS="-std=gnu17"
-          make -j"\$(nproc)"
+          make -j"$(nproc)"
           sudo make altinstall
           sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
           cd ..
@@ -59,17 +62,16 @@ jobs:
           set -e
           git config --global user.name "ahmedhussum-stack"
           git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
-          SRC_DIR="\$GITHUB_WORKSPACE/lineage"
-          mkdir -p "\$SRC_DIR"
-          cd "\$SRC_DIR"
+          SRC_DIR="$GITHUB_WORKSPACE/lineage"
+          mkdir -p "$SRC_DIR"
+          cd "$SRC_DIR"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
-          curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml \
-            -o .repo/local_manifests/K10a40.xml
+          cp "$GITHUB_WORKSPACE/K10a40.xml" .repo/local_manifests/K10a40.xml
           cat .repo/local_manifests/K10a40.xml
           for i in 1 2 3; do
             repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j4 && break
-            echo "Sync attempt \$i failed, retrying..."; sleep 15
+            echo "Sync attempt $i failed, retrying..."; sleep 15
           done
           df -h /
 
@@ -77,56 +79,7 @@ jobs:
         shell: bash
         run: |
           set -e
-          cd "\$GITHUB_WORKSPACE/lineage"
-
-          for dir in device/lenovo/K10a40 vendor/lenovo/K10a40; do
-            if [ -d "\$dir" ]; then
-              echo "=== Sanitizing \$dir ==="
-              find "\$dir" -maxdepth 3 \(-name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*'\) -print -delete || true
-              while IFS= read -r -d '' file; do
-                sed -i 's/\r$//' "$file"
-                sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "$file"
-              done < <(find "$dir" -not -path '*/.git/*' -type f \( -name '*.mk' -o -name '*.sh' -o -name '*.bp' -o -name '*.xml' -o -name '*.conf' -o -name '*.prop' \) -print0)
-            fi
-          done
-
-          cd "$GITHUB_WORKSPACE/lineage/device/lenovo/K10a40"
-          if [ ! -f AndroidProducts.mk ]; then
-            cat << 'EOF' > AndroidProducts.mk
-PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_K10a40.mk
-EOF
-          fi
-
-          if [ ! -f lineage_K10a40.mk ]; then
-            cat << 'EOF' > lineage_K10a40.mk
-$(call inherit-product, $(SRC_TARGET_DIR)/product/core_minimal.mk)
-$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
-$(call inherit-product-if-exists, build/target/product/go_defaults_common.mk)
-$(call inherit-product-if-exists, build/target/product/go_defaults.mk)
-$(call inherit-product, vendor/lineage/config/common.mk)
-$(call inherit-product, device/lenovo/K10a40/device_K10a40.mk)
-
-TARGET_SCREEN_WIDTH := 480
-TARGET_SCREEN_HEIGHT := 854
-TARGET_BOOTANIMATION_HALF_RES := true
-
-PRODUCT_DEVICE := K10a40
-PRODUCT_NAME := lineage_K10a40
-PRODUCT_BRAND := Lenovo
-PRODUCT_MANUFACTURER := Lenovo
-PRODUCT_MODEL := Lenovo K10a40
-PRODUCT_RELEASE_NAME := K10a40
-
-PRODUCT_PROPERTY_OVERRIDES += \
-    ro.config.low_ram=true \
-    dalvik.vm.heapsize=128m
-EOF
-          elif ! grep -q "PRODUCT_NAME := lineage_K10a40" lineage_K10a40.mk; then
-            echo "PRODUCT_NAME := lineage_K10a40" >> lineage_K10a40.mk
-          fi
-
-          grep -rn "PRODUCT_NAME" AndroidProducts.mk lineage_K10a40.mk || true
+          bash "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" "$GITHUB_WORKSPACE"
 
       - name: Compile ROM zip
         shell: bash
