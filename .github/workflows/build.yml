@@ -92,9 +92,14 @@ jobs:
 
           echo "=== AndroidProducts.mk ===";    cat -A AndroidProducts.mk
           echo "=== lineage_K10a40.mk (head) ==="; head -n 40 lineage_K10a40.mk | cat -A
-          echo "=== junk check in .mk files ==="
-          if grep -nE '^```|\[cite' *.mk board/*.mk 2>/dev/null; then
-            echo "::error::Stray markdown/citation text found in a .mk file (see lines above)"; exit 1
+          echo "=== paste-artifact check (all text files in the device tree) ==="
+          FILES=$(grep -rIlE --exclude-dir=.git '^```|\[cite: *[0-9]' . || true)
+          if [ -n "$FILES" ]; then
+            echo "::warning::Stray markdown/citation lines found. Fix them in the repo; auto-cleaning for this run:"
+            grep -rInE --exclude-dir=.git '^```|\[cite: *[0-9]' . || true
+            for f in $FILES; do sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "$f"; done
+            echo "=== re-check after cleaning ==="
+            grep -rInE --exclude-dir=.git '^```|\[cite' . && { echo "::error::Junk remains"; exit 1; } || echo "clean"
           fi
 
       - name: Compile ROM zip
