@@ -12,23 +12,31 @@ jobs:
     steps:
       - name: Free Runner Disk Space
         run: |
-          df -h
-          sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache /usr/local/lib/android /usr/local/share/boost
+          sudo docker image prune --all --force || true
           df -h
 
-      - name: Install LineageOS 15.1 Build Dependencies
+      - name: Install LineageOS 15.1 Build Dependencies & Python 2.7
         run: |
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git gnupg gperf imagemagick libncurses5-dev liblz4-tool \
-            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
-            schedtool squashfs-tools xsltproc zip zlib1g-dev python3 python-is-python3 || \
-          sudo apt-get install -y \
-            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
             git gnupg gperf imagemagick libncurses5-dev libssl-dev \
             libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
-            xsltproc zip zlib1g-dev python3
+            xsltproc zip zlib1g-dev python3 wget ca-certificates
+
+          # Build Python 2.7.18 (required by LineageOS 15.1 build system)
+          wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
+          tar -xzf Python-2.7.18.tgz
+          cd Python-2.7.18
+          ./configure --prefix=/usr/local
+          make -j$(nproc)
+          sudo make altinstall
+          sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
+          cd ..
+          rm -rf Python-2.7.18 Python-2.7.18.tgz
+
+          # Install repo launcher
           curl -sSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
           sudo chmod a+rx /usr/local/bin/repo
 
@@ -50,10 +58,9 @@ jobs:
         shell: bash
         run: |
           set -e
+          export LC_ALL=C
           cd "$GITHUB_WORKSPACE/lineage"
           rm -f device/lenovo/K10a40/board/*_2.mk device/lenovo/K10a40/*\(*\).mk
-          ls -la device/lenovo/K10a40
-          cat device/lenovo/K10a40/AndroidProducts.mk
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
