@@ -12,8 +12,6 @@ env:
 
 jobs:
   build:
-    # 22.04 is the oldest hosted runner left; 24.04 (ubuntu-latest) is too new
-    # for the Android 8.1 host toolchain.
     runs-on: ubuntu-22.04
     timeout-minutes: 360
 
@@ -37,7 +35,6 @@ jobs:
             ca-certificates openjdk-8-jdk libffi-dev libbz2-dev libreadline-dev \
             libsqlite3-dev
 
-          # Jack server needs TLSv1/1.1 enabled on newer OpenJDK 8 builds
           sudo sed -i -e 's/ TLSv1,//' -e 's/ TLSv1.1,//' \
             /etc/java-8-openjdk/security/java.security || true
 
@@ -45,7 +42,7 @@ jobs:
           tar -xzf Python-2.7.18.tgz
           cd Python-2.7.18
           ./configure --prefix=/usr/local CFLAGS="-std=gnu17"
-          make -j"$(nproc)"
+          make -j"\$(nproc)"
           sudo make altinstall
           sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
           cd ..
@@ -61,9 +58,9 @@ jobs:
           set -e
           git config --global user.name "ahmedhussum-stack"
           git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
-          SRC_DIR="$GITHUB_WORKSPACE/lineage"
-          mkdir -p "$SRC_DIR"
-          cd "$SRC_DIR"
+          SRC_DIR="\$GITHUB_WORKSPACE/lineage"
+          mkdir -p "\$SRC_DIR"
+          cd "\$SRC_DIR"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
           curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml \
@@ -71,36 +68,41 @@ jobs:
           cat .repo/local_manifests/K10a40.xml
           for i in 1 2 3; do
             repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j4 && break
-            echo "Sync attempt $i failed, retrying..."; sleep 15
+            echo "Sync attempt \$i failed, retrying..."; sleep 15
           done
           df -h /
 
-      - name: Check device tree (fails early with a clear message)
+      - name: Sanitize and check device & vendor trees
         shell: bash
         run: |
-          cd "$GITHUB_WORKSPACE/lineage/device/lenovo/K10a40"
-          echo "=== files in device root ==="; ls -la
+          set -e
+          cd "\$GITHUB_WORKSPACE/lineage"
 
-          echo "=== stray duplicate-looking files (e.g. 'Name (3).mk', 'Name_2.mk') ==="
-          find . -maxdepth 2 \( -name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*' \) -print || true
-
-          missing=0
-          for f in AndroidProducts.mk lineage_K10a40.mk device_K10a40.mk BoardConfig.mk vendorsetup.sh; do
-            if [ ! -f "$f" ]; then echo "::error::MISSING required file: $f (check exact name and case)"; missing=1; fi
+          for dir in device/lenovo/K10a40 vendor/lenovo/K10a40; do
+            if [ -d "\$dir" ]; then
+              echo "=== Sanitizing \$dir ==="
+              find "\$dir" -maxdepth 3 \(-name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*'\) -print -delete || true
+              while IFS= read -r -d '' file; do
+                sed -i 's/\r$//' "$file"
+                sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "$file"
+              done < <(find "$dir" -not -path '*/.git/*' -type f \( -name '*.mk' -o -name '*.sh' -o -name '*.bp' -o -name '*.xml' -o -name '*.conf' -o -name '*.prop' \) -print0)
+            fi
           done
-          [ "$missing" = 0 ] || exit 1
 
-          echo "=== AndroidProducts.mk ===";    cat -A AndroidProducts.mk
-          echo "=== lineage_K10a40.mk (head) ==="; head -n 40 lineage_K10a40.mk | cat -A
-          echo "=== paste-artifact check (all text files in the device tree) ==="
-          FILES=$(grep -rIlE --exclude-dir=.git '^```|\[cite: *[0-9]' . || true)
-          if [ -n "$FILES" ]; then
-            echo "::warning::Stray markdown/citation lines found. Fix them in the repo; auto-cleaning for this run:"
-            grep -rInE --exclude-dir=.git '^```|\[cite: *[0-9]' . || true
-            for f in $FILES; do sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "$f"; done
-            echo "=== re-check after cleaning ==="
-            grep -rInE --exclude-dir=.git '^```|\[cite' . && { echo "::error::Junk remains"; exit 1; } || echo "clean"
-          fi
+          cd "$GITHUB_WORKSPACE/lineage/device/lenovo/K10a40"
+          echo "=== files in device root ==="
+          ls -la
+          for f in AndroidProducts.mk lineage_K10a40.mk device_K10a40.mk BoardConfig.mk vendorsetup.sh; do
+            if [ ! -f "$f" ]; then
+              echo "::error::MISSING required file: $f"
+              exit 1
+            fi
+          done
+
+          echo "=== AndroidProducts.mk ==="
+          cat AndroidProducts.mk
+          echo "=== PRODUCT_NAME check ==="
+          grep -rn "PRODUCT_NAME" AndroidProducts.mk lineage_K10a40.mk device_K10a40.mk || true
 
       - name: Compile ROM zip
         shell: bash
@@ -115,9 +117,13 @@ jobs:
           export ALLOW_MISSING_DEPENDENCIES=true
           cd "$GITHUB_WORKSPACE/lineage"
           java -version
-          # envsetup/lunch use unset variables internally; do not use set -e/-u around them
           source build/envsetup.sh
-          lunch lineage_${DEVICE}-${BUILD_VARIANT} || { echo "::error::lunch failed"; exit 1; }
+          if ! lunch lineage_${DEVICE}-${BUILD_VARIANT}; then
+            echo "=== Matching K10a40 makefiles across tree ==="
+            grep -rn "K10a40" device/lenovo/K10a40/ vendor/lenovo/K10a40/ build/make/core/ build/core/ 2>/dev/null | head -n 80 || true
+            echo "::error::lunch failed"
+            exit 1
+          fi
           mka bacon -j"$(nproc --all)" 2>&1 | tee build.log
           test "${PIPESTATUS[0]}" -eq 0
 
