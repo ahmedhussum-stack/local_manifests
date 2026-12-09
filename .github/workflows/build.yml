@@ -44,14 +44,16 @@ jobs:
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
           curl -fsSL https://raw.githubusercontent.com/ahmedhussum-stack/local_manifests/main/K10a40.xml -o .repo/local_manifests/K10a40.xml
-          repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j$(nproc --all)
+          repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j4
 
-      - name: Remove Duplicate Board Files & Compile ROM Zip
+      - name: Clean & Compile ROM Zip
         shell: bash
         run: |
           set -e
           cd "$GITHUB_WORKSPACE/lineage"
-          rm -f device/lenovo/K10a40/board/*_2.mk
+          rm -f device/lenovo/K10a40/board/*_2.mk device/lenovo/K10a40/*\(*\).mk
+          ls -la device/lenovo/K10a40
+          cat device/lenovo/K10a40/AndroidProducts.mk
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
