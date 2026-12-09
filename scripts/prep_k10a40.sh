@@ -3,41 +3,41 @@ set -euo pipefail
 set -x
 
 BASE_DIR="\${1:-${GITHUB_WORKSPACE:-$PWD}}"
-LINEAGE_DIR="\$BASE_DIR/lineage"
+LINEAGE_DIR="\${BASE_DIR}/lineage"
 
-if [ ! -d "\$LINEAGE_DIR" ]; then
+if [ ! -d "\${LINEAGE_DIR}" ]; then
   repo_parent="\$(find /home/runner/work -maxdepth 4 -name ".repo" -type d 2>/dev/null | head -n 1 || true)"
-  if [ -n "\$repo_parent" ]; then
-    LINEAGE_DIR="$(dirname "$repo_parent")"
+  if [ -n "\${repo_parent}" ]; then
+    LINEAGE_DIR="$(dirname "${repo_parent}")"
   fi
 fi
 
-if [ ! -d "\$LINEAGE_DIR" ]; then
-  echo "::error::Could not locate synced lineage directory (checked \$LINEAGE_DIR)"
+if [ ! -d "\${LINEAGE_DIR}" ]; then
+  echo "::error::Could not locate synced lineage directory (checked \${LINEAGE_DIR})"
   exit 1
 fi
 
-echo "Using LINEAGE_DIR=\$LINEAGE_DIR"
-cd "\$LINEAGE_DIR"
+echo "Using LINEAGE_DIR=\${LINEAGE_DIR}"
+cd "\${LINEAGE_DIR}"
 
 for dir in device/lenovo/K10a40 vendor/lenovo/K10a40; do
-  if [ -d "\$dir" ]; then
-    echo "=== Sanitizing \$dir ==="
-    find "\$dir" -maxdepth 3 \(-name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*'\) -print -delete || true
+  if [ -d "\${dir}" ]; then
+    echo "=== Sanitizing \${dir} ==="
+    find "\${dir}" -maxdepth 3 \(-name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*'\) -print -delete || true
     while IFS= read -r -d '' file; do
-      sed -i 's/\r$//' "$file"
-      sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "$file"
-    done < <(find "$dir" -not -path '*/.git/*' -type f \( -name '*.mk' -o -name '*.sh' -o -name '*.bp' -o -name '*.xml' -o -name '*.conf' -o -name '*.prop' \) -print0)
+      sed -i 's/\r$//' "${file}"
+      sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "${file}"
+    done < <(find "${dir}" -not -path '*/.git/*' -type f \( -name '*.mk' -o -name '*.sh' -o -name '*.bp' -o -name '*.xml' -o -name '*.conf' -o -name '*.prop' \) -print0)
   fi
 done
 
-DEVICE_DIR="$LINEAGE_DIR/device/lenovo/K10a40"
-if [ ! -d "$DEVICE_DIR" ]; then
-  echo "::error::Missing $DEVICE_DIR after repo sync"
+DEVICE_DIR="${LINEAGE_DIR}/device/lenovo/K10a40"
+if [ ! -d "${DEVICE_DIR}" ]; then
+  echo "::error::Missing ${DEVICE_DIR} after repo sync"
   exit 1
 fi
 
-cd "$DEVICE_DIR"
+cd "${DEVICE_DIR}"
 
 cat << 'EOF' > AndroidProducts.mk
 PRODUCT_MAKEFILES := \
