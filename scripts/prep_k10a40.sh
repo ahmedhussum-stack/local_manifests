@@ -6,28 +6,28 @@
 #   1. finds the synced LineageOS tree (the directory that contains .repo)
 #   2. checks the device and vendor trees exist
 #   3. restores misnamed files ("Name (3).mk", "Name_2.mk") if the real name is missing
-#   4. strips paste junk (``` fences, [cite: N] tags) and CRLF line endings
+#   4. strips paste junk (``` fences, tags) and CRLF line endings
 #   5. checks the product files and runs the same AndroidProducts.mk lookup the
 #      Android build system uses, so a bad product setup fails HERE with a clear
 #      message instead of deep inside `lunch`.
 set -euo pipefail
 
-WORKSPACE_DIR="${1:-${GITHUB_WORKSPACE:-$PWD}}"
-DEVICE="${DEVICE:-K10a40}"
-DEVICE_REL="device/lenovo/${DEVICE}"
-VENDOR_REL="vendor/lenovo/${DEVICE}"
-PRODUCT="lineage_${DEVICE}"
+WORKSPACE_DIR="\${1:-${GITHUB_WORKSPACE:-$PWD}}"
+DEVICE="\${DEVICE:-K10a40}"
+DEVICE_REL="device/lenovo/\${DEVICE}"
+VENDOR_REL="vendor/lenovo/\${DEVICE}"
+PRODUCT="lineage_\${DEVICE}"
 
-log()  { echo "[prep] $*"; }
-fail() { echo "::error::$*"; exit 1; }
+log()  { echo "[prep] \$*"; }
+fail() { echo "::error::\$*"; exit 1; }
 
 # ---------------------------------------------------------------- 1. locate
 LINEAGE_DIR=""
 for candidate in \
-    "${LINEAGE_DIR_OVERRIDE:-}" \
-    "$WORKSPACE_DIR/lineage" \
-    "$WORKSPACE_DIR/../lineage" \
-    "${HOME:-/home/runner}/lineage"
+    "\${LINEAGE_DIR_OVERRIDE:-}" \
+    "\$WORKSPACE_DIR/lineage" \
+    "\$WORKSPACE_DIR/../lineage" \
+    "\${HOME:-/home/runner}/lineage"
 do
   if [ -n "$candidate" ] && [ -d "$candidate/.repo" ]; then
     LINEAGE_DIR="$(cd "$candidate" && pwd)"
@@ -35,37 +35,37 @@ do
   fi
 done
 
-if [ -z "$LINEAGE_DIR" ]; then
-  repo_dir="$(find "$WORKSPACE_DIR" "${HOME:-/home/runner}" -maxdepth 4 -type d -name .repo 2>/dev/null | head -n 1 || true)"
-  if [ -n "$repo_dir" ]; then
+if [ -z "\$LINEAGE_DIR" ]; then
+  repo_dir="\$(find "$WORKSPACE_DIR" "${HOME:-/home/runner}" -maxdepth 4 -type d -name .repo 2>/dev/null | head -n 1 || true)"
+  if [ -n "\$repo_dir" ]; then
     LINEAGE_DIR="$(dirname "$repo_dir")"
   fi
 fi
 
-[ -n "$LINEAGE_DIR" ] || fail "Could not locate the synced LineageOS tree (looked under $WORKSPACE_DIR)"
-log "LineageOS tree: $LINEAGE_DIR"
-cd "$LINEAGE_DIR"
+[ -n "\$LINEAGE_DIR" ] || fail "Could not locate the synced LineageOS tree (looked under \$WORKSPACE_DIR)"
+log "LineageOS tree: \$LINEAGE_DIR"
+cd "\$LINEAGE_DIR"
 
 # ---------------------------------------------------------------- 2. trees exist
-[ -d "$DEVICE_REL" ] || { ls -la device/lenovo 2>/dev/null || true; fail "Missing $DEVICE_REL - check K10a40.xml and that repo sync fetched it"; }
-[ -d "$VENDOR_REL" ] || { ls -la vendor/lenovo 2>/dev/null || true; fail "Missing $VENDOR_REL - check K10a40.xml and that repo sync fetched it"; }
+[ -d "\$DEVICE_REL" ] || { ls -la device/lenovo 2>/dev/null || true; fail "Missing \$DEVICE_REL - check K10a40.xml and that repo sync fetched it"; }
+[ -d "\$VENDOR_REL" ] || { ls -la vendor/lenovo 2>/dev/null || true; fail "Missing \$VENDOR_REL - check K10a40.xml and that repo sync fetched it"; }
 log "device tree and vendor tree are present"
 
 # ---------------------------------------------------------------- 3. restore misnamed files
 restore_name() {
-  local dir="$1" name="$2"
+  local dir="\$1" name="\$2"
   [ -f "$dir/$name" ] && return 0
-  local base="${name%.*}" ext="${name##*.}"
+  local base="${name\%.*}" ext="${name##*.}"
   local -a found=()
-  while IFS= read -r f; do found+=("$f"); done < <(
-    find "$dir" -maxdepth 1 -type f \
+  while IFS= read -r f; do found+=("\$f"); done < <(
+    find "\$dir" -maxdepth 1 -type f \
       \( -name "$base (*).$ext" -o -name "${base}_[0-9].$ext" -o -name "${base}__[0-9]_.$ext" \) | sort)
-  if [ "${#found[@]}" -eq 1 ]; then
-    echo "::warning::$dir/$name is missing; using '${found[0]}' instead. Rename it in the repo!"
-    cp -f "${found[0]}" "$dir/$name"
+  if [ "\${#found[@]}" -eq 1 ]; then
+    echo "::warning::\$dir/$name is missing; using '${found[0]}' instead. Rename it in the repo!"
+    cp -f "\${found[0]}" "$dir/$name"
   else
-    echo "::error::$dir/$name is missing (candidates found: ${#found[@]})"
-    [ "${#found[@]}" -gt 0 ] && printf '   %s\n' "${found[@]}"
+    echo "::error::\$dir/$name is missing (candidates found:${#found[@]})"
+    [ "${#found[@]}" -gt 0 ] && printf '   \%s\n' "${found[@]}"
     return 1
   fi
 }
@@ -76,15 +76,15 @@ done
 restore_name "$VENDOR_REL" "${DEVICE}-vendor.mk" || exit 1
 
 # ---------------------------------------------------------------- 4. sanitize
-# 4a. paste junk: a line that is only a ``` fence (optionally followed by [cite: N]) is deleted,
-#     an inline [cite: N] tag is removed from the end of a real line.
+# 4a. paste junk: a line that is only a ``` fence (optionally followed by) is deleted,
+#     an inline tag is removed from the end of a real line.
 junk_files="$(grep -rIlE --exclude-dir=.git --exclude='*.md' '^[[:space:]]*```|\[cite:' "$DEVICE_REL" "$VENDOR_REL" 2>/dev/null || true)"
-if [ -n "$junk_files" ]; then
+if [ -n "\$junk_files" ]; then
   echo "::warning::Paste junk found in the repo files below - fix it in GitHub too; cleaning it for this run:"
   grep -rInE --exclude-dir=.git --exclude='*.md' '^[[:space:]]*```|\[cite:' "$DEVICE_REL" "$VENDOR_REL" 2>/dev/null || true
   while IFS= read -r f; do
-    sed -i -E '/^[[:space:]]*```[A-Za-z0-9_-]*[[:space:]]*(\[cite:[^]]*\])?[[:space:]]*$/d; s/[[:space:]]*\[cite:[^]]*\]//g' "$f"
-  done <<< "$junk_files"
+    sed -i -E '/^[[:space:]]*```[A-Za-z0-9_-]*[[:space:]]*(\[cite:[^]]*\])?[[:space:]]*\$/d; s/[[:space:]]*\[cite:[^]]*\]//g' "\$f"
+  done <<< "\$junk_files"
   if grep -rInE --exclude-dir=.git --exclude='*.md' '^[[:space:]]*```|\[cite' "$DEVICE_REL" "$VENDOR_REL"; then
     fail "Paste junk is still present after cleaning (lines shown above) - edit those files by hand"
   fi
@@ -133,7 +133,12 @@ MK
 result="$(make -s -f "$probe" "AP=$PWD/$DEVICE_REL/AndroidProducts.mk" 2>&1)" || { echo "$result"; fail "AndroidProducts.mk does not parse"; }
 rm -f "$probe"
 echo "[prep] $result"
-mkpath="$(printf '%s\n' "$result" | sed -nE 's#.*PRODUCT_MAKEFILES=[[:space:]]*(.*)#\1#p' | tr ' ' '\n' | grep -E "/${PRODUCT}\.mk$" | head -n 1 || true)"
+mkpath="$(printf '%s\n' "$result" \
+  | sed -nE 's#.*PRODUCT_MAKEFILES=[[:space:]]*(.*)#\1#p' \
+  | tr ' ' '\n' \
+  | sed -E 's/^[[:space:]\\]+//; s/[[:space:]]+$//' \
+  | grep -E "/${PRODUCT}\.mk$" \
+  | head -n 1 || true)"
 [ -n "$mkpath" ] && [ -f "$mkpath" ] || fail "PRODUCT_MAKEFILES does not resolve to an existing ${PRODUCT}.mk"
 
 log "OK: ${PRODUCT} resolves to ${mkpath#"$PWD"/}"
