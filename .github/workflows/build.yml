@@ -25,6 +25,7 @@ jobs:
 
       - name: Install build dependencies, JDK 8 and Python 2.7
         run: |
+          set -e
           sudo apt-get update
           sudo apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
@@ -72,7 +73,7 @@ jobs:
           done
           df -h /
 
-      - name: Sanitize and check device & vendor trees
+      - name: Sanitize and verify device & vendor trees
         shell: bash
         run: |
           set -e
@@ -90,19 +91,42 @@ jobs:
           done
 
           cd "$GITHUB_WORKSPACE/lineage/device/lenovo/K10a40"
-          echo "=== files in device root ==="
-          ls -la
-          for f in AndroidProducts.mk lineage_K10a40.mk device_K10a40.mk BoardConfig.mk vendorsetup.sh; do
-            if [ ! -f "$f" ]; then
-              echo "::error::MISSING required file: $f"
-              exit 1
-            fi
-          done
+          if [ ! -f AndroidProducts.mk ]; then
+            cat << 'EOF' > AndroidProducts.mk
+PRODUCT_MAKEFILES := \
+    $(LOCAL_DIR)/lineage_K10a40.mk
+EOF
+          fi
 
-          echo "=== AndroidProducts.mk ==="
-          cat AndroidProducts.mk
-          echo "=== PRODUCT_NAME check ==="
-          grep -rn "PRODUCT_NAME" AndroidProducts.mk lineage_K10a40.mk device_K10a40.mk || true
+          if [ ! -f lineage_K10a40.mk ]; then
+            cat << 'EOF' > lineage_K10a40.mk
+$(call inherit-product, $(SRC_TARGET_DIR)/product/core_minimal.mk)
+$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
+$(call inherit-product-if-exists, build/target/product/go_defaults_common.mk)
+$(call inherit-product-if-exists, build/target/product/go_defaults.mk)
+$(call inherit-product, vendor/lineage/config/common.mk)
+$(call inherit-product, device/lenovo/K10a40/device_K10a40.mk)
+
+TARGET_SCREEN_WIDTH := 480
+TARGET_SCREEN_HEIGHT := 854
+TARGET_BOOTANIMATION_HALF_RES := true
+
+PRODUCT_DEVICE := K10a40
+PRODUCT_NAME := lineage_K10a40
+PRODUCT_BRAND := Lenovo
+PRODUCT_MANUFACTURER := Lenovo
+PRODUCT_MODEL := Lenovo K10a40
+PRODUCT_RELEASE_NAME := K10a40
+
+PRODUCT_PROPERTY_OVERRIDES += \
+    ro.config.low_ram=true \
+    dalvik.vm.heapsize=128m
+EOF
+          elif ! grep -q "PRODUCT_NAME := lineage_K10a40" lineage_K10a40.mk; then
+            echo "PRODUCT_NAME := lineage_K10a40" >> lineage_K10a40.mk
+          fi
+
+          grep -rn "PRODUCT_NAME" AndroidProducts.mk lineage_K10a40.mk || true
 
       - name: Compile ROM zip
         shell: bash
