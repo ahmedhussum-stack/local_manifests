@@ -1,7 +1,10 @@
 #!/usr/bin/env bash
-set -euo pipefail
+set -e
 
-cd "\$1/lineage"
+BASE_DIR="\${1:-${GITHUB_WORKSPACE:-$PWD}}"
+LINEAGE_DIR="\$BASE_DIR/lineage"
+
+cd "\$LINEAGE_DIR"
 
 for dir in device/lenovo/K10a40 vendor/lenovo/K10a40; do
   if [ -d "\$dir" ]; then
@@ -14,9 +17,13 @@ for dir in device/lenovo/K10a40 vendor/lenovo/K10a40; do
   fi
 done
 
-cd "$1/lineage/device/lenovo/K10a40"
-echo "=== Files in device/lenovo/K10a40 ==="
-ls -la
+DEVICE_DIR="$LINEAGE_DIR/device/lenovo/K10a40"
+if [ ! -d "$DEVICE_DIR" ]; then
+  echo "::error::Missing $DEVICE_DIR after repo sync"
+  exit 1
+fi
+
+cd "$DEVICE_DIR"
 
 if [ ! -f AndroidProducts.mk ]; then
   cat << 'EOF' > AndroidProducts.mk
