@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-set -e
+set -euo pipefail
+set -x
 
 LINEAGE_DIR=""
 for candidate in \
