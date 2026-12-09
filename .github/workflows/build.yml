@@ -25,7 +25,7 @@ jobs:
             libxml2-utils lzop pngcrush rsync schedtool squashfs-tools \
             xsltproc zip zlib1g-dev python3 wget ca-certificates
 
-          # Build Python 2.7.18 using C17 standard so 'false'/'true' enums compile
+          # Build Python 2.7.18 using gnu17 so legacy enum definitions compile
           wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
           tar -xzf Python-2.7.18.tgz
           cd Python-2.7.18
@@ -61,6 +61,12 @@ jobs:
           export LC_ALL=C
           cd "$GITHUB_WORKSPACE/lineage"
           rm -f device/lenovo/K10a40/board/*_2.mk device/lenovo/K10a40/*\(*\).mk
+          echo "=== AndroidProducts.mk ==="
+          cat device/lenovo/K10a40/AndroidProducts.mk
+          echo "=== lineage_K10a40.mk ==="
+          cat device/lenovo/K10a40/lineage_K10a40.mk
+          echo "=== K10a40.xml ==="
+          cat .repo/local_manifests/K10a40.xml
           . build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka bacon -j$(nproc --all)
