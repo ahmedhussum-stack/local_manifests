@@ -1,88 +1,29 @@
 #!/usr/bin/env bash
 set -euo pipefail
-set -x
 
-LINEAGE_DIR=""
-for candidate in \
-  "\${1:-}/lineage" \
-  "\${GITHUB_WORKSPACE:-}/lineage" \
-  "\$PWD/lineage" \
-  "/home/runner/work/local_manifests/local_manifests/lineage"
-do
-  if [ -n "$candidate" ] && [ -d "$candidate" ]; then
-    LINEAGE_DIR="\$candidate"
-    break
-  fi
-done
+sudo apt-get update
+sudo apt-get install -y \
+  bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+  git git-lfs gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+  lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libtinfo5 \
+  libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
+  schedtool squashfs-tools xsltproc zip zlib1g-dev unzip python3 wget \
+  ca-certificates openjdk-8-jdk libffi-dev libbz2-dev libreadline-dev \
+  libsqlite3-dev
 
-if [ -z "\$LINEAGE_DIR" ]; then
-  repo_parent="\$(find /home/runner/work -maxdepth 4 -name ".repo" -type d 2>/dev/null | head -n 1)"
-  if [ -n "\$repo_parent" ]; then
-    LINEAGE_DIR="$(dirname "$repo_parent")"
-  fi
-fi
+sudo sed -i -e 's/ TLSv1,//' -e 's/ TLSv1.1,//' \
+  /etc/java-8-openjdk/security/java.security || true
 
-if [ -z "$LINEAGE_DIR" ] \vert{}\vert{} [ ! -d "$LINEAGE_DIR" ]; then
-  echo "::error::Could not locate synced lineage directory"
-  exit 1
-fi
+wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
+tar -xzf Python-2.7.18.tgz
+cd Python-2.7.18
+./configure --prefix=/usr/local CFLAGS="-std=gnu89 -Wno-implicit-function-declaration"
+make -j"$(nproc)"
+sudo make altinstall
+sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
+cd ..
+rm -rf Python-2.7.18 Python-2.7.18.tgz
+python --version
 
-echo "Using LINEAGE_DIR=\$LINEAGE_DIR"
-cd "\$LINEAGE_DIR"
-
-for dir in device/lenovo/K10a40 vendor/lenovo/K10a40; do
-  if [ -d "\$dir" ]; then
-    echo "=== Sanitizing \$dir ==="
-    find "\$dir" -maxdepth 3 \(-name '* (*)*' -o -name '*_[0-9].mk' -o -name '*__[0-9]_*'\) -print -delete || true
-    while IFS= read -r -d '' file; do
-      sed -i 's/\r$//' "$file"
-      sed -i -E '/^```/d; /\[cite: *[0-9, ]*\]/d' "$file"
-    done < <(find "$dir" -not -path '*/.git/*' -type f \( -name '*.mk' -o -name '*.sh' -o -name '*.bp' -o -name '*.xml' -o -name '*.conf' -o -name '*.prop' \) -print0)
-  fi
-done
-
-DEVICE_DIR="$LINEAGE_DIR/device/lenovo/K10a40"
-if [ ! -d "$DEVICE_DIR" ]; then
-  echo "::error::Missing $DEVICE_DIR after repo sync"
-  exit 1
-fi
-
-cd "$DEVICE_DIR"
-
-cat << 'EOF' > AndroidProducts.mk
-PRODUCT_MAKEFILES := \
-    $(LOCAL_DIR)/lineage_K10a40.mk
-
-COMMON_LUNCH_CHOICES := \
-    lineage_K10a40-user \
-    lineage_K10a40-userdebug \
-    lineage_K10a40-eng
-EOF
-
-cat << 'EOF' > lineage_K10a40.mk
-$(call inherit-product, $(SRC_TARGET_DIR)/product/core_minimal.mk)
-$(call inherit-product, $(SRC_TARGET_DIR)/product/full_base.mk)
-$(call inherit-product-if-exists, build/target/product/go_defaults_common.mk)
-$(call inherit-product-if-exists, build/target/product/go_defaults.mk)
-$(call inherit-product, vendor/lineage/config/common.mk)
-$(call inherit-product, device/lenovo/K10a40/device_K10a40.mk)
-
-TARGET_SCREEN_WIDTH := 480
-TARGET_SCREEN_HEIGHT := 854
-TARGET_BOOTANIMATION_HALF_RES := true
-
-PRODUCT_GMS_CLIENTID_BASE := android-lenovo
-
-PRODUCT_DEVICE := K10a40
-PRODUCT_NAME := lineage_K10a40
-PRODUCT_BRAND := Lenovo
-PRODUCT_MANUFACTURER := Lenovo
-PRODUCT_MODEL := Lenovo K10a40
-PRODUCT_RELEASE_NAME := K10a40
-
-PRODUCT_PROPERTY_OVERRIDES += \
-    ro.config.low_ram=true \
-    dalvik.vm.heapsize=128m
-EOF
-
-grep -rn "PRODUCT_NAME" AndroidProducts.mk lineage_K10a40.mk || true
+curl -sSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
+sudo chmod a+rx /usr/local/bin/repo
