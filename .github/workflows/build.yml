@@ -79,6 +79,7 @@ jobs:
         shell: bash
         run: |
           set -e
+          sed -i 's/\r$//' "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh"
           bash "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" "$GITHUB_WORKSPACE"
 
       - name: Compile ROM zip
