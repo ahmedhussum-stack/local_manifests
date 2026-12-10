@@ -6,17 +6,23 @@ on:
       - main
   workflow_dispatch:
 
+env:
+  DEVICE: K10a40
+  BUILD_VARIANT: userdebug
+
 jobs:
   build:
     runs-on: ubuntu-22.04
+    timeout-minutes: 360
     steps:
       - name: Checkout manifest repo
         uses: actions/checkout@v4
 
       - name: Free runner disk space
         run: |
-          set -eo pipefail
-          sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache
+          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /usr/local/.ghcup \
+            /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
+          sudo docker image prune -af || true
           df -h /
 
       - name: Install build dependencies, JDK 8 and Python 2.7
@@ -24,11 +30,11 @@ jobs:
           set -eo pipefail
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            bc bison build-essential curl flex g++-multilib gcc-multilib \
             git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
-            lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
+            lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
             libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
-            squashfs-tools xsltproc zip zlib1g-dev openjdk-8-jdk python2.7 python3
+            squashfs-tools unzip xsltproc zip zlib1g-dev openjdk-8-jdk python2.7 python3
 
       - name: Configure Git and sync LineageOS 15.1
         run: |
@@ -37,55 +43,50 @@ jobs:
           git config --global user.email "builder@example.com"
           git config --global color.ui false
           mkdir -p "$HOME/bin" "$GITHUB_WORKSPACE/lineage"
-          curl -sSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
           chmod a+rx "$HOME/bin/repo"
-          export PATH="$HOME/bin:$PATH"
           cd "$GITHUB_WORKSPACE/lineage"
-          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
+          "$HOME/bin/repo" init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
-          cp "$GITHUB_WORKSPACE"/*.xml .repo/local_manifests/ 2>/dev/null || true
-          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
+          cp "$GITHUB_WORKSPACE/K10a40.xml" .repo/local_manifests/
+          "$HOME/bin/repo" sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
+          df -h /
 
       - name: Sanitize and verify device & vendor trees
-        env:
-          DEVICE: K10a40
-          BUILD_VARIANT: userdebug
         run: |
           set -euo pipefail
           sed -i 's/\r$//' "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh"
           bash "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" "$GITHUB_WORKSPACE"
 
       - name: Build ROM zip
-        env:
-          DEVICE: K10a40
-          BUILD_VARIANT: userdebug
         run: |
-          set -eo pipefail
-          export LC_ALL=C
+          mkdir -p "$HOME/py2"
+          ln -sf /usr/bin/python2.7 "$HOME/py2/python"
+          ln -sf /usr/bin/python2.7 "$HOME/py2/python2"
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
-          export PATH="$JAVA_HOME/bin:$PATH"
-          export USE_CCACHE=1
-          export CCACHE_EXEC=/usr/bin/ccache
-          ccache -M 20G
+          export PATH="$HOME/py2:$JAVA_HOME/bin:$PATH"
+          export LC_ALL=C
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
           cd "$GITHUB_WORKSPACE/lineage"
+          python --version
           java -version
+
+          # envsetup.sh and lunch are not safe under 'set -e'
+          set +e
           source build/envsetup.sh
-          if ! lunch "lineage_${DEVICE}-${BUILD_VARIANT}"; then
-            echo "=== Check device/lenovo/${DEVICE} git status & remote ==="
-            (cd "device/lenovo/${DEVICE}" && git status -s || true; git remote -v || true; git branch -a || true)
-            echo "=== Check AndroidProducts.mk in device/lenovo/${DEVICE} ==="
-            ls -la "device/lenovo/${DEVICE}/AndroidProducts.mk" 2>&1 || true
-            echo "=== All AndroidProducts.mk under device/lenovo ==="
-            find -L "device/lenovo" -maxdepth 4 -name "AndroidProducts.mk" 2>&1 || true
-            echo "=== Check manifest entry for K10a40 ==="
-            grep -rn "K10a40" .repo/manifests/ .repo/local_manifests/ 2>&1 || true
-            echo "::error::lunch failed"
-            exit 1
-          fi
-          mka bacon -j"$(nproc --all)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
-          test "${PIPESTATUS[0]}" -eq 0
+          lunch "lineage_${DEVICE}-${BUILD_VARIANT}" || { echo "::error::lunch failed"; exit 1; }
+          mka bacon 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          status=${PIPESTATUS[0]}
+          df -h /
+          exit "$status"
+
+      - name: Upload ROM zip
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage-15.1-K10a40
+          path: lineage/out/target/product/K10a40/lineage-*.zip
+          if-no-files-found: error
 
       - name: Upload build log
         if: always()
