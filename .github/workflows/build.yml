@@ -1,93 +1,9 @@
-name: Build LineageOS 15.1 Go (K10a40)
-
-on:
-  workflow_dispatch:
-  push:
-    branches:
-      - main
-
-env:
-  DEVICE: K10a40
-  BUILD_VARIANT: userdebug
-
-jobs:
-  build:
-    runs-on: ubuntu-22.04
-    timeout-minutes: 360
-
-    steps:
-      - name: Checkout manifest repo
-        uses: actions/checkout@v4
-
-      - name: Free runner disk space
-        run: |
-          sudo rm -rf /usr/share/dotnet /etc/haskell /opt/ghc /opt/hostedtoolcache \
-            /usr/local/lib/android /usr/local/share/boost /usr/share/swift
-          sudo docker image prune --all --force || true
-          df -h /
-
-      - name: Install build dependencies, JDK 8 and Python 2.7
+- name: Build ROM zip
+        env:
+          DEVICE: K10a40
+          BUILD_VARIANT: userdebug
         shell: bash
         run: |
-          set -euo pipefail
-          sudo apt-get update
-          sudo apt-get install -y \
-            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
-            lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libtinfo5 \
-            libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
-            schedtool squashfs-tools xsltproc zip zlib1g-dev unzip python3 wget \
-            ca-certificates openjdk-8-jdk libffi-dev libbz2-dev libreadline-dev \
-            libsqlite3-dev
-
-          sudo sed -i -e 's/ TLSv1,//' -e 's/ TLSv1.1,//' \
-            /etc/java-8-openjdk/security/java.security || true
-
-          wget -q https://www.python.org/ftp/python/2.7.18/Python-2.7.18.tgz
-          tar -xzf Python-2.7.18.tgz
-          cd Python-2.7.18
-          ./configure --prefix=/usr/local CFLAGS="-std=gnu89 -Wno-implicit-function-declaration"
-          make -j"$(nproc)"
-          sudo make altinstall
-          sudo ln -sf /usr/local/bin/python2.7 /usr/local/bin/python
-          cd ..
-          rm -rf Python-2.7.18 Python-2.7.18.tgz
-          python --version
-
-          curl -sSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo > /dev/null
-          sudo chmod a+rx /usr/local/bin/repo
-
-      - name: Configure Git and sync LineageOS 15.1
-        shell: bash
-        run: |
-          set -euo pipefail
-          git config --global user.name "ahmedhussum-stack"
-          git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
-          test -f "$GITHUB_WORKSPACE/K10a40.xml" || { echo "::error::K10a40.xml not found in the repo root"; exit 1; }
-          SRC_DIR="$GITHUB_WORKSPACE/lineage"
-          mkdir -p "$SRC_DIR"
-          cd "$SRC_DIR"
-          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
-          mkdir -p .repo/local_manifests
-          cp "$GITHUB_WORKSPACE/K10a40.xml" .repo/local_manifests/K10a40.xml
-          cat .repo/local_manifests/K10a40.xml
-          for i in 1 2 3; do
-            repo sync -c --force-sync --optimized-fetch --no-tags --no-clone-bundle -j4 && break
-            echo "Sync attempt $i failed, retrying..."; sleep 15
-          done
-          df -h /
-
-      - name: Sanitize and verify device & vendor trees
-        shell: bash
-        run: |
-          set -euo pipefail
-          sed -i 's/\r$//' "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh"
-          bash "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" "$GITHUB_WORKSPACE"
-
-      - name: Compile ROM zip
-        shell: bash
-        run: |
-          # No `set -u`: Android's envsetup.sh/lunch read unset variables on purpose.
           set -eo pipefail
           export LC_ALL=C
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
@@ -97,34 +13,36 @@ jobs:
           ccache -M 20G
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           export ALLOW_MISSING_DEPENDENCIES=true
-          cd "$GITHUB_WORKSPACE/lineage"
+
+          LINEAGE_DIR=""
+          for d in "$GITHUB_WORKSPACE/lineage" "$GITHUB_WORKSPACE/lineage-15.1" "$HOME/lineage" "$HOME/lineage-15.1"; do
+            if [ -d "$d/build/envsetup.sh" ]; then
+              LINEAGE_DIR="$d"
+              break
+            fi
+          done
+
+          if [ -z "$LINEAGE_DIR" ]; then
+            echo "::error::Could not find LineageOS source directory with build/envsetup.sh"
+            exit 1
+          fi
+
+          cd "$LINEAGE_DIR"
           java -version
           source build/envsetup.sh
-          if ! lunch lineage_${DEVICE}-${BUILD_VARIANT}; then
-            echo "=== AndroidProducts.mk files the build system can see ==="
-            find -L device -maxdepth 6 -name AndroidProducts.mk | sort
-            echo "=== device/lenovo/${DEVICE}/AndroidProducts.mk ==="
-            cat -A "device/lenovo/${DEVICE}/AndroidProducts.mk" || true
-            echo "=== device root ==="
-            ls -la "device/lenovo/${DEVICE}" | head -n 40
+
+          if ! lunch "lineage_${DEVICE}-${BUILD_VARIANT}"; then
+            echo "=== Check device/lenovo/${DEVICE} git status & remote ==="
+            (cd "device/lenovo/${DEVICE}" && git status -s || true; git remote -v || true; git branch -a || true)
+            echo "=== Check AndroidProducts.mk in device/lenovo/${DEVICE} ==="
+            ls -la "device/lenovo/${DEVICE}/AndroidProducts.mk" 2>&1 || true
+            echo "=== All AndroidProducts.mk under device/lenovo ==="
+            find -L "device/lenovo" -maxdepth 4 -name "AndroidProducts.mk" 2>&1 || true
+            echo "=== Check manifest entry for K10a40 ==="
+            grep -rn "K10a40" .repo/manifests/ .repo/local_manifests/ 2>&1 || true
             echo "::error::lunch failed"
             exit 1
           fi
-          mka bacon -j"$(nproc --all)" 2>&1 | tee build.log
+
+          mka bacon -j"$(nproc --all)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
           test "${PIPESTATUS[0]}" -eq 0
-
-      - name: Upload build log
-        if: always()
-        uses: actions/upload-artifact@v4
-        with:
-          name: build-log
-          path: ${{ github.workspace }}/lineage/build.log
-          if-no-files-found: ignore
-
-      - name: Upload ROM artifact
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: lineage-15.1-K10a40-rom
-          path: ${{ github.workspace }}/lineage/out/target/product/K10a40/*.zip
-          if-no-files-found: error
