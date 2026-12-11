@@ -58,7 +58,7 @@ jobs:
             JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_BIN")")")
             export JAVA_HOME="$JAVA8_DIR"
             export PATH="$JAVA_HOME/bin:$PATH"
-            echo "Using JAVA_HOME=$JAVA_HOME"
+            echo "Using JAVA_HOME=$JAVA8_DIR"
           fi
           java -version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
@@ -79,16 +79,24 @@ jobs:
       - name: Build ROM zip
         run: |
           cd "$HOME/android/lineage"
+          : > "$GITHUB_WORKSPACE/build.log"
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
           ccache -M 20G
 
-          JAVA8_BIN=$(update-alternatives --list java | grep -E 'java-8-openjdk|1\.8\.0' | head -n 1 || true)
-          if [ -n "$JAVA8_BIN" ]; then
-            JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_BIN")")")
+          JAVA8_JAVAC=$(update-alternatives --list javac 2>/dev/null | grep -E 'java-8-openjdk|1\.8\.0' | head -n 1 || true)
+          if [ -n "$JAVA8_JAVAC" ]; then
+            sudo update-alternatives --set javac "$JAVA8_JAVAC" || true
+            JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_JAVAC")")")
             export JAVA_HOME="$JAVA8_DIR"
             export PATH="$JAVA_HOME/bin:$PATH"
+          elif [ -d "/usr/lib/jvm/java-8-openjdk-amd64" ]; then
+            export JAVA_HOME="/usr/lib/jvm/java-8-openjdk-amd64"
+            export PATH="$JAVA_HOME/bin:$PATH"
           fi
+
+          echo "Active javac: $(which javac || true)" | tee -a "$GITHUB_WORKSPACE/build.log"
+          javac -version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
           export JACK_SERVER_VM_ARGUMENTS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
