@@ -2,96 +2,82 @@ name: Build LineageOS 15.1 Go for K10a40
 
 on:
   push:
-    branches:
-      - main
+    branches: [ main ]
   workflow_dispatch:
-
-env:
-  DEVICE: K10a40
-  BUILD_VARIANT: userdebug
 
 jobs:
   build:
+    name: Build LineageOS 15.1 Go
     runs-on: ubuntu-22.04
     timeout-minutes: 360
+
     steps:
-      - name: Checkout manifest repo
-        uses: actions/checkout@v4
-
-      - name: Free runner disk space
+      - name: Maximize Build Space
         run: |
-          sudo rm -rf /usr/share/dotnet /usr/local/lib/android /usr/local/.ghcup \
-            /opt/ghc /opt/hostedtoolcache /usr/local/share/boost
-          sudo docker image prune -af || true
-          df -h /
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
+          sudo apt-get clean
+          df -h
 
-      - name: Install build dependencies, JDK 8 and Python 2.7
+      - name: Install Build Dependencies
         run: |
-          set -eo pipefail
           sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            bc bison build-essential curl flex g++-multilib gcc-multilib \
-            git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
-            lib32z1-dev libelf-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
-            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
-            squashfs-tools unzip xsltproc zip zlib1g-dev openjdk-8-jdk python2.7 python3
+          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev python-is-python3 openjdk-8-jdk
 
-      - name: Configure Git and sync LineageOS 15.1
+      - name: Configure Git & Repo
         run: |
-          set -eo pipefail
-          git config --global user.name "Lineage Builder"
-          git config --global user.email "builder@example.com"
+          git config --global user.name "ahmedhussum-stack"
+          git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
           git config --global color.ui false
-          mkdir -p "$HOME/bin" "$GITHUB_WORKSPACE/lineage"
-          curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
-          chmod a+rx "$HOME/bin/repo"
-          cd "$GITHUB_WORKSPACE/lineage"
-          "$HOME/bin/repo" init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
-          mkdir -p .repo/local_manifests
-          cp "$GITHUB_WORKSPACE/K10a40.xml" .repo/local_manifests/
-          "$HOME/bin/repo" sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
-          df -h /
+          mkdir -p ~/bin
+          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          echo "$HOME/bin" >> $GITHUB_PATH
 
-      - name: Sanitize and verify device & vendor trees
+      - name: Checkout Local Manifests
+        uses: actions/checkout@v4
+        with:
+          path: local_manifests_repo
+
+      - name: Initialize & Sync LineageOS 15.1 Source
+        working-directory: ~/android/lineage
         run: |
-          set -euo pipefail
-          sed -i 's/\r$//' "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh"
-          bash "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" "$GITHUB_WORKSPACE"
+          mkdir -p ~/android/lineage/.repo/local_manifests
+          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --git-lfs
+          cp -r $GITHUB_WORKSPACE/local_manifests_repo/*.xml ~/android/lineage/.repo/local_manifests/
+          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+
+      - name: Fix Jack Server TLS & Reset State
+        working-directory: ~/android/lineage
+        run: |
+          pkill -9 -f jack || true
+          rm -rf ~/.jack-server ~/.jack-settings /tmp/jack*
+          find /etc/java-*-openjdk -name "java.security" -exec sudo sed -i 's/TLSv1, TLSv1.1,//g' {} +
+          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
+          ./prebuilts/sdk/tools/jack-admin install-server ./prebuilts/sdk/tools/jack-launcher.jar ./prebuilts/sdk/tools/jack-server-4.11.ALPHA.jar
+          ./prebuilts/sdk/tools/jack-admin start-server
 
       - name: Build ROM zip
+        working-directory: ~/android/lineage
         run: |
-          mkdir -p "$HOME/py2"
-          ln -sf /usr/bin/python2.7 "$HOME/py2/python"
-          ln -sf /usr/bin/python2.7 "$HOME/py2/python2"
-          export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
-          export PATH="$HOME/py2:$JAVA_HOME/bin:$PATH"
-          export LC_ALL=C
+          export USE_CCACHE=1
+          export CCACHE_EXEC=/usr/bin/ccache
+          ccache -M 20G
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
-          export ALLOW_MISSING_DEPENDENCIES=true
-          cd "$GITHUB_WORKSPACE/lineage"
-          python --version
-          java -version
-
-          # envsetup.sh and lunch are not safe under 'set -e'
-          set +e
+          export LC_ALL=C
           source build/envsetup.sh
-          lunch "lineage_${DEVICE}-${BUILD_VARIANT}" || { echo "::error::lunch failed"; exit 1; }
-          mka bacon 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
-          status=${PIPESTATUS[0]}
-          df -h /
-          exit "$status"
+          lunch lineage_K10a40-userdebug
+          mka bacon -j$(nproc --all) 2>&1 | tee build.log
 
-      - name: Upload ROM zip
-        uses: actions/upload-artifact@v4
-        with:
-          name: lineage-15.1-K10a40
-          path: lineage/out/target/product/K10a40/lineage-*.zip
-          if-no-files-found: error
-
-      - name: Upload build log
+      - name: Upload Build Log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: build.log
-          if-no-files-found: ignore
+          path: ~/android/lineage/build.log
+
+      - name: Upload ROM Zip
+        if: success()
+        uses: actions/upload-artifact@v4
+        with:
+          name: LineageOS-15.1-K10a40
+          path: ~/android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
