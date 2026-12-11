@@ -28,10 +28,10 @@ jobs:
           git config --global user.name "ahmedhussum-stack"
           git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
           git config --global color.ui false
-          mkdir -p ~/bin
-          curl https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
-          chmod a+x ~/bin/repo
-          echo "$HOME/bin" >> $GITHUB_PATH
+          mkdir -p "$HOME/bin"
+          curl https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
+          chmod a+x "$HOME/bin/repo"
+          echo "$HOME/bin" >> "$GITHUB_PATH"
 
       - name: Checkout Local Manifests
         uses: actions/checkout@v4
@@ -39,26 +39,26 @@ jobs:
           path: local_manifests_repo
 
       - name: Initialize & Sync LineageOS 15.1 Source
-        working-directory: ~/android/lineage
         run: |
-          mkdir -p ~/android/lineage/.repo/local_manifests
+          mkdir -p "$HOME/android/lineage/.repo/local_manifests"
+          cd "$HOME/android/lineage"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --git-lfs
-          cp -r $GITHUB_WORKSPACE/local_manifests_repo/*.xml ~/android/lineage/.repo/local_manifests/
-          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+          cp -r "$GITHUB_WORKSPACE/local_manifests_repo/"*.xml "$HOME/android/lineage/.repo/local_manifests/"
+          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
 
       - name: Fix Jack Server TLS & Reset State
-        working-directory: ~/android/lineage
         run: |
+          cd "$HOME/android/lineage"
           pkill -9 -f jack || true
-          rm -rf ~/.jack-server ~/.jack-settings /tmp/jack*
+          rm -rf "$HOME/.jack-server" "$HOME/.jack-settings" /tmp/jack*
           find /etc/java-*-openjdk -name "java.security" -exec sudo sed -i 's/TLSv1, TLSv1.1,//g' {} +
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           ./prebuilts/sdk/tools/jack-admin install-server ./prebuilts/sdk/tools/jack-launcher.jar ./prebuilts/sdk/tools/jack-server-4.11.ALPHA.jar
           ./prebuilts/sdk/tools/jack-admin start-server
 
       - name: Build ROM zip
-        working-directory: ~/android/lineage
         run: |
+          cd "$HOME/android/lineage"
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
           ccache -M 20G
@@ -66,18 +66,18 @@ jobs:
           export LC_ALL=C
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug
-          mka bacon -j$(nproc --all) 2>&1 | tee build.log
+          mka bacon -j"$(nproc --all)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
 
       - name: Upload Build Log
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: build-log
-          path: ~/android/lineage/build.log
+          path: build.log
 
       - name: Upload ROM Zip
         if: success()
         uses: actions/upload-artifact@v4
         with:
           name: LineageOS-15.1-K10a40
-          path: ~/android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
+          path: android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
