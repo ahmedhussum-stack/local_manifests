@@ -40,21 +40,41 @@ jobs:
 
       - name: Initialize & Sync LineageOS 15.1 Source
         run: |
+          : > "$GITHUB_WORKSPACE/build.log"
           mkdir -p "$HOME/android/lineage/.repo/local_manifests"
           cd "$HOME/android/lineage"
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --git-lfs
           cp -r "$GITHUB_WORKSPACE/local_manifests_repo/"*.xml "$HOME/android/lineage/.repo/local_manifests/"
-          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
+          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
       - name: Fix Jack Server TLS & Reset State
         run: |
           cd "$HOME/android/lineage"
           pkill -9 -f jack || true
           rm -rf "$HOME/.jack-server" "$HOME/.jack-settings" /tmp/jack*
-          find /etc/java-*-openjdk -name "java.security" -exec sudo sed -i 's/TLSv1, TLSv1.1,//g' {} +
+
+          JAVA8_BIN=$(update-alternatives --list java | grep -E 'java-8-openjdk|1\.8\.0' | head -n 1 || true)
+          if [ -n "$JAVA8_BIN" ]; then
+            JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_BIN")")")
+            export JAVA_HOME="$JAVA8_DIR"
+            export PATH="$JAVA_HOME/bin:$PATH"
+            echo "Using JAVA_HOME=$JAVA_HOME"
+          fi
+          java -version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+
+          sudo find /etc/java-8-openjdk /usr/lib/jvm -name "java.security" -type f -exec sed -i -E 's/(, )?TLSv1(\.1)?//g' {} +
+
+          export JACK_SERVER_VM_ARGUMENTS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
-          ./prebuilts/sdk/tools/jack-admin install-server ./prebuilts/sdk/tools/jack-launcher.jar ./prebuilts/sdk/tools/jack-server-4.11.ALPHA.jar
-          ./prebuilts/sdk/tools/jack-admin start-server
+
+          ./prebuilts/sdk/tools/jack-admin install-server ./prebuilts/sdk/tools/jack-launcher.jar ./prebuilts/sdk/tools/jack-server-4.11.ALPHA.jar 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          if ! ./prebuilts/sdk/tools/jack-admin start-server 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"; then
+            echo "=== Jack server directory ===" | tee -a "$GITHUB_WORKSPACE/build.log"
+            ls -la "$HOME/.jack-server" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log" || true
+            echo "=== Jack server logs ===" | tee -a "$GITHUB_WORKSPACE/build.log"
+            cat "$HOME/.jack-server/logs/"* 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log" || true
+            exit 1
+          fi
 
       - name: Build ROM zip
         run: |
@@ -62,11 +82,21 @@ jobs:
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
           ccache -M 20G
+
+          JAVA8_BIN=$(update-alternatives --list java | grep -E 'java-8-openjdk|1\.8\.0' | head -n 1 || true)
+          if [ -n "$JAVA8_BIN" ]; then
+            JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_BIN")")")
+            export JAVA_HOME="$JAVA8_DIR"
+            export PATH="$JAVA_HOME/bin:$PATH"
+          fi
+
+          export JACK_SERVER_VM_ARGUMENTS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
           export LC_ALL=C
+
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug
-          mka bacon -j"$(nproc --all)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          mka bacon -j"$(nproc --all)" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
       - name: Upload Build Log
         if: always()
@@ -80,4 +110,4 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: LineageOS-15.1-K10a40
-          path: android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
+          path: /home/runner/android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
