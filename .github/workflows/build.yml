@@ -52,8 +52,11 @@ jobs:
       - name: Initialize & Sync LineageOS 15.1 Source
         run: |
           cd "$LINEAGE_DIR"
-          /home/runner/bin/repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
-          /home/runner/bin/repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
+          rm -rf .repo/manifests .repo/manifests.git .repo/manifest.xml
+          /home/runner/bin/repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --no-repo-verify
+          mkdir -p .repo/local_manifests
+          cp -f "$GITHUB_WORKSPACE/workspace_repo/"*.xml .repo/local_manifests/ 2>/dev/null || true
+          /home/runner/bin/repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags --no-repo-verify
 
       - name: Prepare Device & Vendor Trees
         run: |
