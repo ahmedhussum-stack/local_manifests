@@ -56,7 +56,16 @@ jobs:
           /home/runner/bin/repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --no-repo-verify
           mkdir -p .repo/local_manifests
           cp -f "$GITHUB_WORKSPACE/workspace_repo/"*.xml .repo/local_manifests/ 2>/dev/null || true
-          /home/runner/bin/repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags --no-repo-verify
+          for attempt in 1 2 3; do
+            echo "Repo sync attempt $attempt..."
+            if /home/runner/bin/repo sync -c -j4 --force-sync --no-clone-bundle --no-tags --no-repo-verify; then
+              break
+            fi
+            if [ "$attempt" -eq 3 ]; then
+              exit 1
+            fi
+            sleep 10
+          done
 
       - name: Prepare Device & Vendor Trees
         run: |
