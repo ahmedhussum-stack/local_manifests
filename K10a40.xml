@@ -1,14 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-  <remote name="github" fetch="https://github.com/" />
+  <remote name="k10a40gh" fetch="https://github.com/" />
 
   <project path="device/lenovo/K10a40"
            name="ahmedhussum-stack/android_device_lenovo_K10a40"
-           remote="github"
+           remote="k10a40gh"
            revision="lineage-15.1" />
 
   <project path="vendor/lenovo/K10a40"
            name="ahmedhussum-stack/android_vendor_lenovo_K10a40"
-           remote="github"
+           remote="k10a40gh"
            revision="lineage-15.1" />
 </manifest>
