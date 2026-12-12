@@ -6,6 +6,10 @@ on:
     branches:
       - main
 
+defaults:
+  run:
+    shell: bash   # enables -eo pipefail, so a failed build is not hidden by tee
+
 jobs:
   build:
     runs-on: ubuntu-22.04
@@ -13,6 +17,7 @@ jobs:
       - name: Maximize Build Space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
+          df -h
 
       - name: Install Build Dependencies & Python 2.7
         run: |
@@ -31,7 +36,7 @@ jobs:
           git config --global user.email "builder@example.com"
           git config --global color.ui false
           mkdir -p /home/runner/bin
-          curl -s https://storage.googleapis.com/git-repo-downloads/repo > /home/runner/bin/repo
+          curl -fsS https://storage.googleapis.com/git-repo-downloads/repo > /home/runner/bin/repo
           chmod a+x /home/runner/bin/repo
           echo "/home/runner/bin" >> "$GITHUB_PATH"
 
@@ -40,25 +45,21 @@ jobs:
         with:
           path: workspace_repo
 
-      - name: Set Environment Paths & Copy Local Manifests
+      - name: Set Environment Paths
         run: |
-          LINEAGE_DIR="/home/runner/android/lineage"
-          SCRIPTS_DIR="$GITHUB_WORKSPACE/workspace_repo/scripts"
-          echo "LINEAGE_DIR=$LINEAGE_DIR" >> "$GITHUB_ENV"
-          echo "SCRIPTS_DIR=$SCRIPTS_DIR" >> "$GITHUB_ENV"
-          mkdir -p "$LINEAGE_DIR" "$LINEAGE_DIR/.repo/local_manifests"
-          cp -f "$GITHUB_WORKSPACE/workspace_repo/"*.xml "$LINEAGE_DIR/.repo/local_manifests/" 2>/dev/null || true
+          echo "LINEAGE_DIR=/home/runner/android/lineage" >> "$GITHUB_ENV"
+          echo "SCRIPTS_DIR=$GITHUB_WORKSPACE/workspace_repo/scripts" >> "$GITHUB_ENV"
 
       - name: Initialize & Sync LineageOS 15.1 Source
         run: |
+          mkdir -p "$LINEAGE_DIR"
           cd "$LINEAGE_DIR"
-          rm -rf .repo/manifests .repo/manifests.git .repo/manifest.xml
-          /home/runner/bin/repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --no-repo-verify
+          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --no-repo-verify
           mkdir -p .repo/local_manifests
-          cp -f "$GITHUB_WORKSPACE/workspace_repo/"*.xml .repo/local_manifests/ 2>/dev/null || true
+          cp -f "$GITHUB_WORKSPACE/workspace_repo/"*.xml .repo/local_manifests/
           for attempt in 1 2 3; do
             echo "Repo sync attempt $attempt..."
-            if /home/runner/bin/repo sync -c -j4 --force-sync --no-clone-bundle --no-tags --no-repo-verify; then
+            if repo sync -c -j4 --force-sync --no-clone-bundle --no-tags --no-repo-verify; then
               break
             fi
             if [ "$attempt" -eq 3 ]; then
@@ -66,40 +67,36 @@ jobs:
             fi
             sleep 10
           done
+          df -h
 
       - name: Prepare Device & Vendor Trees
         run: |
-          if [ -f "$SCRIPTS_DIR/prep_k10a40.sh" ]; then
-            sed -i 's/\r$//' "$SCRIPTS_DIR/prep_k10a40.sh"
-            chmod +x "$SCRIPTS_DIR/prep_k10a40.sh"
-            bash "$SCRIPTS_DIR/prep_k10a40.sh" "$LINEAGE_DIR"
-          fi
+          sed -i 's/\r$//' "$SCRIPTS_DIR/prep_k10a40.sh"
+          bash "$SCRIPTS_DIR/prep_k10a40.sh" "$LINEAGE_DIR"
 
       - name: Fix SELinux neverallow Violations for K10a40
         run: |
-          if [ -f "$SCRIPTS_DIR/fix_sepolicy.sh" ]; then
-            sed -i 's/\r$//' "$SCRIPTS_DIR/fix_sepolicy.sh"
-            chmod +x "$SCRIPTS_DIR/fix_sepolicy.sh"
-            bash "$SCRIPTS_DIR/fix_sepolicy.sh" "$LINEAGE_DIR"
-          fi
+          sed -i 's/\r$//' "$SCRIPTS_DIR/fix_sepolicy.sh"
+          bash "$SCRIPTS_DIR/fix_sepolicy.sh" "$LINEAGE_DIR"
 
       - name: Build ROM zip
         run: |
+          export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
+          export PATH="$JAVA_HOME/bin:$PATH"
+          export LC_ALL=C
           cd "$LINEAGE_DIR"
-          mkdir -p out
-          set +u
+          set +e   # envsetup.sh is not safe under -e
           source build/envsetup.sh
-          lunch lineage_K10a40-userdebug
-          set -u
+          lunch lineage_K10a40-userdebug || exit 1
           mka bacon -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+          exit "${PIPESTATUS[0]}"
 
       - name: Upload Flashable Zip Artifact
-        if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lineage-15.1-K10a40-zip
           path: /home/runner/android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
-          if-no-files-found: ignore
+          if-no-files-found: error
 
       - name: Upload Build Log
         if: always()
