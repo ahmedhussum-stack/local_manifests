@@ -1,62 +1,38 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-ROOT_DIR="${1:-$PWD}"
-cd "$ROOT_DIR"
+cd "${1:-$PWD}"
 
-echo "Scanning device/ and vendor/ for SELinux neverallow violations..."
+[ -d device/lenovo/K10a40/sepolicy ] || { echo "ERROR: device sepolicy not found"; exit 1; }
 
+# Only the K10a40 trees are touched; upstream sepolicy stays as it is.
 python3 - <<'PY'
-import os
-import re
+import os, re
 
-search_roots = ["device", "vendor"]
+roots = ["device/lenovo/K10a40", "vendor/lenovo/K10a40"]
+rules = [re.compile(p) for p in (
+    r"^\s*allow\s+system_server\s+dalvikcache_data_file\s*:\s*file\b[^;]*;",
+    r"^\s*allow\s+init\s+device\s*:\s*chr_file\b[^;]*;",
+    r"^\s*allow\s+fsck\s+block_device\s*:\s*blk_file\b[^;]*;",
+)]
 
-rule_patterns = [
-    re.compile(r"^\s*allow\s+\S*system_server\S*\s+dalvikcache_data_file\s*:\s*file\b"),
-    re.compile(r"^\s*allow\s+\S*init\S*\s+device\s*:\s*chr_file\b"),
-    re.compile(r"^\s*allow\s+\S*fsck\S*\s+block_device\s*:\s*blk_file\b"),
-]
-
-patched_files = 0
-commented_lines = 0
-
-for base in search_roots:
-    if not os.path.isdir(base):
-        continue
-    for dirpath, _, filenames in os.walk(base):
-        for fname in filenames:
-            if not fname.endswith(".te"):
+count = 0
+for root in roots:
+    for dirpath, _, names in os.walk(root):
+        for name in names:
+            if not name.endswith(".te"):
                 continue
-            fpath = os.path.join(dirpath, fname)
-            with open(fpath, "r", encoding="utf-8", errors="replace") as f:
+            path = os.path.join(dirpath, name)
+            with open(path, encoding="utf-8", errors="replace") as f:
                 lines = f.readlines()
-
-            modified = False
-            out_lines = []
-            for line in lines:
-                stripped = line.lstrip()
-                if not stripped.startswith("#") and any(p.search(line) for p in rule_patterns):
-                    indent = line[: len(line) - len(stripped)]
-                    out_lines.append(f"{indent}# [patched for Android 8.1 neverallow] {stripped}")
-                    modified = True
-                    commented_lines += 1
-                else:
-                    out_lines.append(line)
-
-            if modified:
-                with open(fpath, "w", encoding="utf-8", newline="\n") as f:
-                    f.writelines(out_lines)
-                patched_files += 1
-                print(f"Patched: {fpath}")
-
-print(f"Summary: {commented_lines} line(s) commented across {patched_files} .te file(s).")
+            out = [("# [neverallow] " + l) if any(r.search(l) for r in rules) else l for l in lines]
+            if out != lines:
+                changed = sum(a != b for a, b in zip(lines, out))
+                count += changed
+                with open(path, "w", encoding="utf-8", newline="\n") as f:
+                    f.writelines(out)
+                print(f"Patched {changed} rule(s): {path}")
+print(f"Total rules commented: {count}")
 PY
 
-echo "Cleaning stale sepolicy intermediates for K10a40..."
-rm -rf \
-  out/target/product/K10a40/obj/ETC/sepolicy* \
-  out/target/product/K10a40/obj/RECOVERY_RAMDISK/root/sepolicy \
-  out/target/product/K10a40/recovery/root/sepolicy
-
-echo "Done. Ready to run lunch and mka bacon."
+rm -rf out/target/product/K10a40/obj/ETC/sepolicy*
