@@ -1,136 +1,95 @@
 name: Build LineageOS 15.1 Go for K10a40
 
 on:
-  push:
-    branches: [ main ]
   workflow_dispatch:
+  push:
+    branches:
+      - main
 
 jobs:
   build:
-    name: Build LineageOS 15.1 Go
     runs-on: ubuntu-22.04
-    timeout-minutes: 360
-
     steps:
       - name: Maximize Build Space
         run: |
           sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android
-          sudo apt-get clean
-          df -h
 
       - name: Install Build Dependencies & Python 2.7
         run: |
           sudo apt-get update
-          sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-8-jdk python2.7 python2.7-dev || sudo apt-get install -y bc bison build-essential ccache curl flex g++-multilib gcc-multilib git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-8-jdk python2
-          PY2_BIN="$(command -v python2.7 || command -v python2)"
-          sudo ln -sf "$PY2_BIN" /usr/local/bin/python
-          python --version
+          sudo apt-get install -y --no-install-recommends \
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
+            lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
+            libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
+            squashfs-tools unzip xsltproc zip zlib1g-dev openjdk-8-jdk python2 python3
 
       - name: Configure Git & Repo
         run: |
-          git config --global user.name "ahmedhussum-stack"
-          git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
+          git config --global user.name "Lineage Builder"
+          git config --global user.email "builder@example.com"
           git config --global color.ui false
-          mkdir -p "$HOME/bin"
-          curl https://storage.googleapis.com/git-repo-downloads/repo > "$HOME/bin/repo"
-          chmod a+x "$HOME/bin/repo"
-          echo "$HOME/bin" >> "$GITHUB_PATH"
+          mkdir -p /home/runner/bin
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > /home/runner/bin/repo
+          chmod a+x /home/runner/bin/repo
+          echo "/home/runner/bin" >> "$GITHUB_PATH"
 
       - name: Checkout Local Manifests
         uses: actions/checkout@v4
         with:
-          path: local_manifests_repo
+          path: workspace_repo
+
+      - name: Set Environment Paths & Copy Local Manifests
+        run: |
+          LINEAGE_DIR="/home/runner/android/lineage"
+          SCRIPTS_DIR="$GITHUB_WORKSPACE/workspace_repo/scripts"
+          echo "LINEAGE_DIR=$LINEAGE_DIR" >> "$GITHUB_ENV"
+          echo "SCRIPTS_DIR=$SCRIPTS_DIR" >> "$GITHUB_ENV"
+          mkdir -p "$LINEAGE_DIR" "$LINEAGE_DIR/.repo/local_manifests"
+          cp -f "$GITHUB_WORKSPACE/workspace_repo/"*.xml "$LINEAGE_DIR/.repo/local_manifests/" 2>/dev/null || true
 
       - name: Initialize & Sync LineageOS 15.1 Source
         run: |
-          set -o pipefail
-          : > "$GITHUB_WORKSPACE/build.log"
-          mkdir -p "$HOME/android/lineage/.repo/local_manifests"
-          cd "$HOME/android/lineage"
-          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1 --git-lfs
-          cp -r "$GITHUB_WORKSPACE/local_manifests_repo/"*.xml "$HOME/android/lineage/.repo/local_manifests/"
-          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          cd "$LINEAGE_DIR"
+          /home/runner/bin/repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
+          /home/runner/bin/repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
 
-      - name: Fix Jack Server TLS & Reset State
+      - name: Prepare Device & Vendor Trees (if script exists)
         run: |
-          set -o pipefail
-          cd "$HOME/android/lineage"
-          pkill -9 -f jack || true
-          rm -rf "$HOME/.jack-server" "$HOME/.jack-settings" /tmp/jack*
-
-          JAVA8_BIN=$(update-alternatives --list java | grep -E 'java-8-openjdk|1\.8\.0' | head -n 1 || true)
-          if [ -n "$JAVA8_BIN" ]; then
-            JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_BIN")")")
-            export JAVA_HOME="$JAVA8_DIR"
-            export PATH="$JAVA_HOME/bin:$PATH"
-            echo "Using JAVA_HOME=$JAVA8_DIR"
+          if [ -f "$SCRIPTS_DIR/prep_k10a40.sh" ]; then
+            sed -i 's/\r$//' "$SCRIPTS_DIR/prep_k10a40.sh"
+            chmod +x "$SCRIPTS_DIR/prep_k10a40.sh"
+            bash "$SCRIPTS_DIR/prep_k10a40.sh" "$LINEAGE_DIR"
           fi
-          java -version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
 
-          sudo find /etc/java-8-openjdk /usr/lib/jvm -name "java.security" -type f -exec sed -i -E 's/(, )?TLSv1(\.1)?//g' {} +
-
-          export JACK_SERVER_VM_ARGUMENTS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
-          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
-
-          ./prebuilts/sdk/tools/jack-admin install-server ./prebuilts/sdk/tools/jack-launcher.jar ./prebuilts/sdk/tools/jack-server-4.11.ALPHA.jar 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
-          if ! ./prebuilts/sdk/tools/jack-admin start-server 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"; then
-            echo "=== Jack server directory ===" | tee -a "$GITHUB_WORKSPACE/build.log"
-            ls -la "$HOME/.jack-server" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log" || true
-            echo "=== Jack server logs ===" | tee -a "$GITHUB_WORKSPACE/build.log"
-            cat "$HOME/.jack-server/logs/"* 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log" || true
-            exit 1
-          fi
+      - name: Fix SELinux neverallow Violations for K10a40
+        run: |
+          sed -i 's/\r$//' "$SCRIPTS_DIR/fix_sepolicy.sh"
+          chmod +x "$SCRIPTS_DIR/fix_sepolicy.sh"
+          bash "$SCRIPTS_DIR/fix_sepolicy.sh" "$LINEAGE_DIR"
 
       - name: Build ROM zip
         run: |
-          set -o pipefail
-          cd "$HOME/android/lineage"
-          : > "$GITHUB_WORKSPACE/build.log"
-
-          if [ -f "build/tools/merge-event-log-tags.py" ]; then
-            sed -i 's/except getopt\.GetoptError, err:/except getopt.GetoptError as err:/g' build/tools/merge-event-log-tags.py
-          fi
-
-          if [ -d "device/lenovo/K10a40" ]; then
-            find device/lenovo/K10a40 -type f \( -name "*.mk" -o -name "*.bp" \) -exec sed -i 's|device/lenovo/p1m|device/lenovo/K10a40|g' {} +
-          fi
-
-          export USE_CCACHE=1
-          export CCACHE_EXEC=/usr/bin/ccache
-          ccache -M 20G
-
-          JAVA8_JAVAC=$(update-alternatives --list javac 2>/dev/null | grep -E 'java-8-openjdk|1\.8\.0' | head -n 1 || true)
-          if [ -n "$JAVA8_JAVAC" ]; then
-            sudo update-alternatives --set javac "$JAVA8_JAVAC" || true
-            JAVA8_DIR=$(dirname "$(dirname "$(readlink -f "$JAVA8_JAVAC")")")
-            export JAVA_HOME="$JAVA8_DIR"
-            export PATH="$JAVA_HOME/bin:$PATH"
-          elif [ -d "/usr/lib/jvm/java-8-openjdk-amd64" ]; then
-            export JAVA_HOME="/usr/lib/jvm/java-8-openjdk-amd64"
-            export PATH="$JAVA_HOME/bin:$PATH"
-          fi
-
-          echo "Active javac: $(which javac || true)" | tee -a "$GITHUB_WORKSPACE/build.log"
-          javac -version 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
-
-          export JACK_SERVER_VM_ARGUMENTS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
-          export ANDROID_JACK_VM_ARGS="-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4g"
-          export LC_ALL=C
-
+          cd "$LINEAGE_DIR"
+          mkdir -p out
+          set +u
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug
-          mka bacon -j"$(nproc --all)" 2>&1 | tee -a "$GITHUB_WORKSPACE/build.log"
+          set -u
+          mka bacon -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
+
+      - name: Upload Flashable Zip Artifact
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: lineage-15.1-K10a40-zip
+          path: /home/runner/android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
+          if-no-files-found: ignore
 
       - name: Upload Build Log
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: build-log
-          path: ${{ github.workspace }}/build.log
-
-      - name: Upload ROM Zip
-        if: success()
-        uses: actions/upload-artifact@v4
-        with:
-          name: LineageOS-15.1-K10a40
-          path: /home/runner/android/lineage/out/target/product/K10a40/lineage-15.1-*.zip
+          name: lineage-15.1-K10a40-build-log
+          path: build.log
+          if-no-files-found: ignore
