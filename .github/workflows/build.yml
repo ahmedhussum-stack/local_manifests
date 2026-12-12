@@ -23,6 +23,7 @@ jobs:
             lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
             libssl-dev libxml2 libxml2-utils lzop pngcrush rsync schedtool \
             squashfs-tools unzip xsltproc zip zlib1g-dev openjdk-8-jdk python2 python3
+          sudo ln -sf /usr/bin/python2 /usr/bin/python
 
       - name: Configure Git & Repo
         run: |
@@ -54,7 +55,7 @@ jobs:
           /home/runner/bin/repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           /home/runner/bin/repo sync -c -j"$(nproc)" --force-sync --no-clone-bundle --no-tags
 
-      - name: Prepare Device & Vendor Trees (if script exists)
+      - name: Prepare Device & Vendor Trees
         run: |
           if [ -f "$SCRIPTS_DIR/prep_k10a40.sh" ]; then
             sed -i 's/\r$//' "$SCRIPTS_DIR/prep_k10a40.sh"
@@ -64,9 +65,11 @@ jobs:
 
       - name: Fix SELinux neverallow Violations for K10a40
         run: |
-          sed -i 's/\r$//' "$SCRIPTS_DIR/fix_sepolicy.sh"
-          chmod +x "$SCRIPTS_DIR/fix_sepolicy.sh"
-          bash "$SCRIPTS_DIR/fix_sepolicy.sh" "$LINEAGE_DIR"
+          if [ -f "$SCRIPTS_DIR/fix_sepolicy.sh" ]; then
+            sed -i 's/\r$//' "$SCRIPTS_DIR/fix_sepolicy.sh"
+            chmod +x "$SCRIPTS_DIR/fix_sepolicy.sh"
+            bash "$SCRIPTS_DIR/fix_sepolicy.sh" "$LINEAGE_DIR"
+          fi
 
       - name: Build ROM zip
         run: |
