@@ -8,7 +8,7 @@ on:
 
 defaults:
   run:
-    shell: bash   # enables -eo pipefail, so a failed build is not hidden by tee
+    shell: bash
 
 jobs:
   build:
@@ -84,8 +84,18 @@ jobs:
           export JAVA_HOME=/usr/lib/jvm/java-8-openjdk-amd64
           export PATH="$JAVA_HOME/bin:$PATH"
           export LC_ALL=C
+
+          for sec_file in /etc/java-8-openjdk/security/java.security "$JAVA_HOME/jre/lib/security/java.security" "$JAVA_HOME/lib/security/java.security"; do
+            if [ -f "$sec_file" ]; then
+              sudo sed -i 's/TLSv1, //g; s/TLSv1.1, //g; s/, TLSv1//g; s/, TLSv1.1//g' "$sec_file"
+            fi
+          done
+
+          pkill -f jack || true
+          rm -rf /home/runner/.jack-server
+
           cd "$LINEAGE_DIR"
-          set +e   # envsetup.sh is not safe under -e
+          set +e
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug || exit 1
           mka bacon -j"$(nproc)" 2>&1 | tee "$GITHUB_WORKSPACE/build.log"
