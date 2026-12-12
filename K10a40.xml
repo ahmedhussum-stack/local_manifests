@@ -1,5 +1,14 @@
 <?xml version="1.0" encoding="UTF-8"?>
 <manifest>
-  <project name="ahmedhussum-stack/android_device_lenovo_K10a40" path="device/lenovo/K10a40" remote="github" revision="master" />
-  <project name="ahmedhussum-stack/android_vendor_lenovo_K10a40" path="vendor/lenovo/K10a40" remote="github" revision="master" />
+  <remote name="github" fetch="https://github.com/" />
+
+  <project path="device/lenovo/K10a40"
+           name="ahmedhussum-stack/android_device_lenovo_K10a40"
+           remote="github"
+           revision="lineage-15.1" />
+
+  <project path="vendor/lenovo/K10a40"
+           name="ahmedhussum-stack/android_vendor_lenovo_K10a40"
+           remote="github"
+           revision="lineage-15.1" />
 </manifest>
