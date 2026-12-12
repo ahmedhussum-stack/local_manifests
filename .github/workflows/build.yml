@@ -86,6 +86,15 @@ jobs:
           set -o pipefail
           cd "$HOME/android/lineage"
           : > "$GITHUB_WORKSPACE/build.log"
+
+          if [ -f "build/tools/merge-event-log-tags.py" ]; then
+            sed -i 's/except getopt\.GetoptError, err:/except getopt.GetoptError as err:/g' build/tools/merge-event-log-tags.py
+          fi
+
+          if [ -d "device/lenovo/K10a40" ]; then
+            find device/lenovo/K10a40 -type f \( -name "*.mk" -o -name "*.bp" \) -exec sed -i 's|device/lenovo/p1m|device/lenovo/K10a40|g' {} +
+          fi
+
           export USE_CCACHE=1
           export CCACHE_EXEC=/usr/bin/ccache
           ccache -M 20G
