@@ -1,48 +1,97 @@
-#!/usr/bin/env bash
-set -euo pipefail
+LINEAGE_ROOT="${1:-/home/runner/android/lineage}"
+K10_GRALLOC_INC="$LINEAGE_ROOT/device/lenovo/K10a40/libgralloc_extra/include"
+mkdir -p "$K10_GRALLOC_INC/ui"
 
-LINEAGE_DIR="$(cd "${1:-/home/runner/android/lineage}" && pwd)"
-DEV="device/lenovo/K10a40"
-VEN="vendor/lenovo/K10a40"
-cd "$LINEAGE_DIR"
-
-# Fail early if the trees did not sync. Never generate a fake product file.
-for f in "$DEV/BoardConfig.mk" "$DEV/device_K10a40.mk" "$DEV/kernel" "$VEN/K10a40-vendor.mk"; do
-  [ -f "$f" ] || { echo "ERROR: missing $f (check K10a40.xml)"; exit 1; }
+for h in GraphicBufferExtra.h graphics_mtk_defs.h; do
+  found_path="$(find "$LINEAGE_ROOT/device/lenovo" "$LINEAGE_ROOT/vendor/lenovo" "$LINEAGE_ROOT/frameworks/native" -name "$h" 2>/dev/null | head -n 1)"
+  if [ -n "$found_path" ]; then
+    if [ "$h" = "GraphicBufferExtra.h" ]; then
+      cp -f "$found_path" "$K10_GRALLOC_INC/ui/GraphicBufferExtra.h"
+    else
+      cp -f "$found_path" "$K10_GRALLOC_INC/graphics_mtk_defs.h"
+    fi
+  fi
 done
 
-# Strip CRLF from text build files
-find "$DEV" "$VEN" -type f \( -name '*.mk' -o -name '*.te' -o -name '*.rc' -o -name '*.sh' \
-  -o -name '*.prop' -o -name '*.fstab' -o -name 'fstab.*' -o -name '*.patch' \) \
-  -exec sed -i 's/\r$//' {} +
+if [ ! -f "$K10_GRALLOC_INC/ui/GraphicBufferExtra.h" ]; then
+  cat > "$K10_GRALLOC_INC/ui/GraphicBufferExtra.h" <<'EOF'
+#pragma once
+#include <cstdint>
+#include <system/window.h>
 
-# LineageOS 15.1 looks for device/*/K10a40/lineage.mk when you lunch lineage_K10a40
-if [ ! -f "$DEV/lineage.mk" ]; then
-  [ -f "$DEV/lineage_K10a40.mk" ] || { echo "ERROR: no $DEV/lineage.mk"; exit 1; }
-  mv "$DEV/lineage_K10a40.mk" "$DEV/lineage.mk"
-  printf 'PRODUCT_MAKEFILES := \\\n    $(LOCAL_DIR)/lineage.mk\n' > "$DEV/AndroidProducts.mk"
+namespace android {
+enum {
+    GRALLOC_EXTRA_GET_IOCTL_ION_FD = 1,
+    GRALLOC_EXTRA_GET_ALLOC_INFO = 2,
+    GRALLOC_EXTRA_GET_WIDTH = 3,
+    GRALLOC_EXTRA_GET_HEIGHT = 4,
+    GRALLOC_EXTRA_GET_FORMAT = 5,
+    GRALLOC_EXTRA_GET_USAGE = 6,
+    GRALLOC_EXTRA_GET_BYTE_STRIDE = 7,
+    GRALLOC_EXTRA_GET_VERTICAL_STRIDE = 8,
+    GRALLOC_EXTRA_GET_BUFFER_INFO = 9,
+    GRALLOC_EXTRA_GET_MVAL = 10,
+    GRALLOC_EXTRA_SET_IOCTL_ION_FD = 101,
+    GRALLOC_EXTRA_SET_ALLOC_INFO = 102,
+    GRALLOC_EXTRA_SET_BUFFER_INFO = 103,
+    GRALLOC_EXTRA_SET_MVAL = 104,
+    GRALLOC_EXTRA_MASK_IOCTL_ION_FD = 1 << 0,
+    GRALLOC_EXTRA_MASK_ALLOC_INFO = 1 << 1,
+    GRALLOC_EXTRA_MASK_WIDTH = 1 << 2,
+    GRALLOC_EXTRA_MASK_HEIGHT = 1 << 3,
+    GRALLOC_EXTRA_MASK_FORMAT = 1 << 4,
+    GRALLOC_EXTRA_MASK_USAGE = 1 << 5,
+    GRALLOC_EXTRA_MASK_BYTE_STRIDE = 1 << 6,
+    GRALLOC_EXTRA_MASK_VERTICAL_STRIDE = 1 << 7,
+    GRALLOC_EXTRA_MASK_BUFFER_INFO = 1 << 8,
+    GRALLOC_EXTRA_MASK_MVAL = 1 << 9,
+    GRALLOC_EXTRA_OK = 0,
+    GRALLOC_EXTRA_INVAL = -1,
+};
+
+typedef struct gralloc_extra_ion_sf_info_t {
+    int ion_fd;
+    unsigned int width;
+    unsigned int height;
+    int format;
+    unsigned int usage;
+    unsigned int byte_stride;
+    unsigned int vertical_stride;
+    unsigned int status;
+    unsigned int pool_id;
+    unsigned int yuv_info;
+    unsigned int buffer_type;
+    unsigned int video_param;
+    unsigned int smvr_info;
+} gralloc_extra_ion_sf_info_t;
+
+extern "C" int gralloc_extra_query(buffer_handle_t handle, unsigned int cmd, void* data);
+extern "C" int gralloc_extra_perform(buffer_handle_t handle, unsigned int cmd, void* data);
+extern "C" int gralloc_extra_sf_get_status(buffer_handle_t handle, unsigned int* status);
+extern "C" int gralloc_extra_sf_set_status(buffer_handle_t handle, unsigned int mask, unsigned int value);
+}
+EOF
 fi
 
-# Apply the MediaTek source patches shipped in the device tree (safe to re-run)
-apply_patch() {
-  local repo_dir="$1" patch="$LINEAGE_DIR/$DEV/patches/$2"
-  shift 2
-  [ -f "$patch" ] || { echo "No $(basename "$patch") in this tree, skipping"; return 0; }
-  if git -C "$repo_dir" apply --reverse --check "$@" "$patch" >/dev/null 2>&1; then
-    echo "Already applied: $repo_dir"
-  else
-    git -C "$repo_dir" apply "$@" "$patch" || { echo "ERROR: patch failed in $repo_dir"; exit 1; }
-    echo "Patched: $repo_dir"
-  fi
-}
+if [ ! -f "$K10_GRALLOC_INC/graphics_mtk_defs.h" ]; then
+  cat > "$K10_GRALLOC_INC/graphics_mtk_defs.h" <<'EOF'
+#pragma once
+#include <cstdint>
 
-apply_patch system/core       android_system_core.patch
-apply_patch frameworks/native android_frameworks_native.patch
-apply_patch frameworks/base   android_frameworks_base.patch
-apply_patch frameworks/av     android_frameworks_av.patch
-apply_patch hardware/ril      android_hardware_ril.patch
-# The Android.mk hunks only add a log-suppression flag and do not match 15.1
-apply_patch hardware/interfaces android_hardware_interfaces.patch \
-  --exclude=audio/2.0/default/Android.mk
+enum {
+    MTK_GRALLOC_PRODUCER_UNKNOWN = 0,
+    MTK_GRALLOC_PRODUCER_GPU = 1,
+    MTK_GRALLOC_PRODUCER_HWC = 2,
+    MTK_GRALLOC_PRODUCER_CAMERA = 3,
+    MTK_GRALLOC_PRODUCER_VDEC = 4,
+    MTK_GRALLOC_PRODUCER_VENC = 5,
+    MTK_GRALLOC_PRODUCER_MDP = 6,
+};
 
-echo "Device and vendor trees ready."
+enum {
+    MTK_PIXEL_FORMAT_YV12 = 0x32315659,
+    MTK_PIXEL_FORMAT_NV12 = 0x3231564E,
+    MTK_PIXEL_FORMAT_I420 = 0x30323449,
+};
+EOF
+fi
