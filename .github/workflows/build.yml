@@ -13,6 +13,9 @@ jobs:
   build:
     runs-on: ubuntu-22.04
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
       - name: Maximize disk space
         run: |
           sudo rm -rf /usr/share/dotnet /etc/apt/sources.list.d/* /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
@@ -39,27 +42,18 @@ jobs:
           git config --global color.ui false
 
       - name: Initialize and sync LineageOS 15.1
-        env:
-          MANIFEST_REPO: ${{ github.repository }}
-          MANIFEST_REF: ${{ github.ref_name }}
         run: |
           mkdir -p "$HOME/lineage"
           cd "$HOME/lineage"
-          repo init -u https://github.com/LineageOS/android.git -b cm-15.1 --depth=1
+          repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
 
           mkdir -p .repo/local_manifests
-          cat << 'EOF' > .repo/local_manifests/roomservice.xml
-          <?xml version="1.0" encoding="UTF-8"?>
-          <manifest>
-            <project path="device/lenovo/K10a40" name="${{ github.repository }}" remote="github" revision="${{ github.ref_name }}" />
-          </manifest>
-          EOF
-
-          # Copy local_manifests if this workflow runs inside a local_manifests repo
           if [ -d "$GITHUB_WORKSPACE/local_manifests" ]; then
             cp -f "$GITHUB_WORKSPACE/local_manifests/"*.xml .repo/local_manifests/ 2>/dev/null || true
           fi
+          cp -f "$GITHUB_WORKSPACE/"*.xml .repo/local_manifests/ 2>/dev/null || true
 
+          ls -la .repo/local_manifests/
           repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
 
       - name: Setup ccache
