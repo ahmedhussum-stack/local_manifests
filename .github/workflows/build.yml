@@ -76,7 +76,9 @@ jobs:
           cd /home/runner/lineage
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
-          cp "$GITHUB_WORKSPACE/local_manifests_repo/local_manifest.xml" .repo/local_manifests/local_manifest.xml 2>/dev/null || true
+          cp -f "$GITHUB_WORKSPACE"/local_manifests_repo/*.xml .repo/local_manifests/
+          echo "Copied local manifests:"
+          ls -la .repo/local_manifests/
           repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
       - name: Run prep_k10a40.sh (LF normalized)
@@ -92,6 +94,8 @@ jobs:
         shell: bash
         run: |
           cd /home/runner/lineage
+          echo "Checking device tree:"
+          ls -la device/lenovo/K10a40 || true
           export JAVA_HOME="/usr/lib/jvm/java-8-openjdk-amd64"
           export PATH="$JAVA_HOME/bin:$PATH"
           java -version
