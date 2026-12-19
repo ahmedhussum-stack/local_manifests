@@ -2,7 +2,6 @@ LINEAGE_ROOT="${1:-/home/runner/android/lineage}"
 
 for inc_dir in \
   "$LINEAGE_ROOT/device/lenovo/K10a40/libgralloc_extra/include"
-)
 do
   mkdir -p "$inc_dir/ui"
   # Symlink or move files so that they are visible in include/ui
