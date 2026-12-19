@@ -40,8 +40,10 @@ jobs:
             git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
             lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
             libssl-dev libxml2 libxml2-utils lzop pngquant rsync schedtool \
-            squashfs-tools unzip xsltproc zip zlib1g-dev python2.7 python-is-python2 \
+            squashfs-tools unzip xsltproc zip zlib1g-dev python2.7 \
             openjdk-8-jdk repo
+          sudo ln -sf /usr/bin/python2.7 /usr/bin/python
+          python --version
 
       - name: Force Java 8 as default
         run: |
