@@ -1,4 +1,4 @@
-LINEAGE_ROOT="${1:-/home/runner/android/lineage}"
+LINEAGE_ROOT="${1:-/home/runner/lineage}"
 
 for inc_dir in \
   "$LINEAGE_ROOT/device/lenovo/K10a40/libgralloc_extra/include"
