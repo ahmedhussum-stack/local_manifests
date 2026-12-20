@@ -4,115 +4,93 @@ on:
   workflow_dispatch:
     inputs:
       clobber:
-        description: "Run make clobber before building (true/false)"
+        description: 'Clean out/ before building (false keeps ccache and warm objects)'
         required: false
-        default: "false"
-        type: string
-  push:
-    branches:
-      - main
+        default: 'false'
+        type: choice
+        options:
+          - 'false'
+          - 'true'
 
 jobs:
   build:
     runs-on: ubuntu-22.04
-    env:
-      USE_CCACHE: "1"
-      CCACHE_EXEC: /usr/bin/ccache
-      CCACHE_DIR: /home/runner/ccache
-      ANDROID_JACK_VM_ARGS: "-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G"
-
     steps:
-      - name: Checkout local_manifests
+      - name: Check out manifest repo
         uses: actions/checkout@v4
-        with:
-          path: local_manifests_repo
 
       - name: Free up disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /etc/mongod.conf /usr/local/share/boost /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /opt/ghc /usr/local/share/boost /usr/local/lib/android /mnt
           df -h
 
-      - name: Install build dependencies and Java 8
+      - name: Install build dependencies and legacy ncurses
         run: |
-          sudo apt-get update -qq
-          sudo apt-get install -y --no-install-recommends \
+          sudo apt-get update
+          sudo apt-get install -y \
             bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
             git gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
-            lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
-            libssl-dev libxml2 libxml2-utils lzop pngquant rsync schedtool \
-            squashfs-tools unzip xsltproc zip zlib1g-dev python2.7 \
-            openjdk-8-jdk repo
-          sudo ln -sf /usr/bin/python2.7 /usr/bin/python
-          python --version
+            lib32z1-dev liblz4-tool libncurses5 libncurses5-dev libsdl1.2-dev \
+            libtinfo5 libssl-dev libxml2 libxml2-utils lzop pngcrush rsync \
+            schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-8-jdk python
+          if ! ldconfig -p | grep -q 'libncurses\.so\.5'; then
+            curl -fsSL -o /tmp/libtinfo5.deb http://archive.ubuntu.com/ubuntu/pool/main/n/ncurses/libtinfo5_6.3-2ubuntu0.1_amd64.deb
+            sudo dpkg -i /tmp/libtinfo5.deb || true
+            sudo ln -sf /lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5 || true
+          fi
+          sudo apt-get install -y --no-install-recommends repo || {
+            curl -fsSL https://storage.googleapis.com/git-repo-downloads/repo | sudo tee /usr/local/bin/repo >/dev/null
+            sudo chmod a+rx /usr/local/bin/repo
+          }
+          sudo ldconfig
+          ldconfig -p | grep -E 'libncurses\.so\.5|libtinfo\.so\.5' || true
+          java -version
 
-      - name: Force Java 8 as default
+      - name: Configure ccache
         run: |
-          JAVA8_HOME="/usr/lib/jvm/java-8-openjdk-amd64"
-          if [ ! -d "$JAVA8_HOME" ]; then
-            JAVA8_HOME="$(dirname "$(dirname "$(readlink -f "$(which javac || true)")")")"
-          fi
-          echo "JAVA_HOME=$JAVA8_HOME" >> "$GITHUB_ENV"
-          echo "$JAVA8_HOME/bin" >> "$GITHUB_PATH"
-          if [ -x "$JAVA8_HOME/jre/bin/java" ]; then
-            sudo update-alternatives --set java "$JAVA8_HOME/jre/bin/java" || true
-          fi
-          if [ -x "$JAVA8_HOME/bin/javac" ]; then
-            sudo update-alternatives --set javac "$JAVA8_HOME/bin/javac" || true
-          fi
-          "$JAVA8_HOME/bin/java" -version
-          "$JAVA8_HOME/bin/javac" -version
+          mkdir -p /home/runner/ccache
+          ccache -M 20G
 
-      - name: Restore ccache
-        uses: actions/cache@v4
-        with:
-          path: /home/runner/ccache
-          key: ccache-los151-k10a40-${{ github.sha }}
-          restore-keys: |
-            ccache-los151-k10a40-
-
-      - name: Initialize and sync LineageOS 15.1
+      - name: Sync LineageOS 15.1 source and K10a40 local manifests
         run: |
           mkdir -p /home/runner/lineage
           cd /home/runner/lineage
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
           mkdir -p .repo/local_manifests
-          cp -f "$GITHUB_WORKSPACE"/local_manifests_repo/*.xml .repo/local_manifests/
-          echo "Copied local manifests:"
-          ls -la .repo/local_manifests/
-          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
+          cp "${GITHUB_WORKSPACE}/K10a40.xml" .repo/local_manifests/K10a40.xml
+          repo sync -c -j4 --force-sync --no-clone-bundle --no-tags
 
-      - name: Run prep_k10a40.sh (LF normalized)
-        run: |
-          SCRIPT="$GITHUB_WORKSPACE/local_manifests_repo/scripts/prep_k10a40.sh"
-          if [ -f "$SCRIPT" ]; then
-            sed -i 's/\r$//' "$SCRIPT"
-            chmod +x "$SCRIPT"
-            bash "$SCRIPT" /home/runner/lineage
-          fi
-
-      - name: Build LineageOS 15.1 Go
-        shell: bash
+      - name: Run device prep script if present
         run: |
           cd /home/runner/lineage
-          echo "Checking device tree:"
-          ls -la device/lenovo/K10a40 || true
-          export JAVA_HOME="/usr/lib/jvm/java-8-openjdk-amd64"
-          export PATH="$JAVA_HOME/bin:$PATH"
-          java -version
-          source build/envsetup.sh
-          if [ "${{ inputs.clobber }}" = "true" ]; then
-            make clobber
+          if [ -f device/lenovo/K10a40/prep_k10a40.sh ]; then
+            bash device/lenovo/K10a40/prep_k10a40.sh
           fi
-          ccache -M 15G
+
+      - name: Optional clobber
+        if: ${{ inputs.clobber == 'true' }}
+        run: |
+          rm -rf /home/runner/lineage/out
+
+      - name: Build otapackage for K10a40
+        env:
+          USE_CCACHE: "1"
+          CCACHE_DIR: "/home/runner/ccache"
+          ANDROID_JACK_VM_ARGS: "-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G"
+          JAVA_HOME: "/usr/lib/jvm/java-8-openjdk-amd64"
+        run: |
+          cd /home/runner/lineage
+          export PATH="${JAVA_HOME}/bin:${PATH}"
+          source build/envsetup.sh
           lunch lineage_K10a40-userdebug
-          mka otapackage -j$(nproc --all)
-          echo "=== Output directory contents ==="
-          ls -lh out/target/product/K10a40/*.zip || ls -lh out/target/product/K10a40/
+          mka otapackage -j$(nproc)
 
       - name: Upload ROM zip artifact
-        if: always()
+        if: success()
         uses: actions/upload-artifact@v4
         with:
-          name: lineage-15.1-K10a40-zip
-          path: /home/runner/lineage/out/target/product/K10a40/*.zip
-          if-no-files-found: ignore
+          name: lineage-15.1-K10a40-ota
+          path: |
+            /home/runner/lineage/out/target/product/K10a40/*.zip
+            !/home/runner/lineage/out/target/product/K10a40/*-ota-*.zip
+          if-no-files-found: warn
