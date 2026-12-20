@@ -105,12 +105,14 @@ jobs:
           fi
           ccache -M 15G
           lunch lineage_K10a40-userdebug
-          mka bacon -j$(nproc --all)
+          mka otapackage -j$(nproc --all)
+          echo "=== Output directory contents ==="
+          ls -lh out/target/product/K10a40/*.zip || ls -lh out/target/product/K10a40/
 
       - name: Upload ROM zip artifact
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: lineage-15.1-K10a40-zip
-          path: /home/runner/lineage/out/target/product/K10a40/lineage-15.1-*.zip
+          path: /home/runner/lineage/out/target/product/K10a40/*.zip
           if-no-files-found: ignore
