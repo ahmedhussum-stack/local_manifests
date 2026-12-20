@@ -1,16 +1,19 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
 LINEAGE_ROOT="${1:-/home/runner/lineage}"
 
 for inc_dir in \
   "$LINEAGE_ROOT/device/lenovo/K10a40/libgralloc_extra/include"
 do
   mkdir -p "$inc_dir/ui"
-  # Symlink or move files so that they are visible in include/ui
+
   if [ -f "$inc_dir/GraphicBufferExtra.h" ]; then
     mv "$inc_dir/GraphicBufferExtra.h" "$inc_dir/ui/GraphicBufferExtra.h"
   fi
 
   if [ ! -f "$inc_dir/ui/GraphicBufferExtra.h" ]; then
-    found_gbe="$(find "$LINEAGE_ROOT/device" "$LINEAGE_ROOT/vendor" "$LINEAGE_ROOT/frameworks/native" -name "GraphicBufferExtra.h" 2>/dev/null | head -n 1)"
+    found_gbe="$(find "$LINEAGE_ROOT/device" "$LINEAGE_ROOT/vendor" "$LINEAGE_ROOT/frameworks/native" -name "GraphicBufferExtra.h" 2>/dev/null | head -n 1 || true)"
     if [ -n "$found_gbe" ]; then
       cp -f "$found_gbe" "$inc_dir/ui/GraphicBufferExtra.h"
     else
@@ -75,7 +78,7 @@ EOF
   fi
 
   if [ ! -f "$inc_dir/graphics_mtk_defs.h" ]; then
-    found_mtk="$(find "$LINEAGE_ROOT/device" "$LINEAGE_ROOT/vendor" "$LINEAGE_ROOT/frameworks/native" -name "graphics_mtk_defs.h" 2>/dev/null | head -n 1)"
+    found_mtk="$(find "$LINEAGE_ROOT/device" "$LINEAGE_ROOT/vendor" "$LINEAGE_ROOT/frameworks/native" -name "graphics_mtk_defs.h" 2>/dev/null | head -n 1 || true)"
     if [ -n "$found_mtk" ]; then
       cp -f "$found_mtk" "$inc_dir/graphics_mtk_defs.h"
     else
