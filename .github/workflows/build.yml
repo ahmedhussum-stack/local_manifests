@@ -82,7 +82,15 @@ jobs:
           JAVA_HOME: "/usr/lib/jvm/java-8-openjdk-amd64"
         run: |
           cd /home/runner/lineage
-          export PATH="${JAVA_HOME}/bin:${PATH}"
+          PY2_BIN="/home/runner/lineage/prebuilts/python/linux-x86/2.7.5/bin"
+          if [ -x "${PY2_BIN}/python" ]; then
+            mkdir -p /tmp/py2bin
+            ln -sf "${PY2_BIN}/python" /tmp/py2bin/python
+            export PATH="/tmp/py2bin:${JAVA_HOME}/bin:${PATH}"
+          else
+            export PATH="${JAVA_HOME}/bin:${PATH}"
+          fi
+          python --version
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug
           mka otapackage -j$(nproc)
