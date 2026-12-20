@@ -48,6 +48,15 @@ jobs:
           python --version
           java -version
 
+      - name: Enable TLSv1/TLSv1.1 for OpenJDK 8 Jack server
+        run: |
+          for sec in /etc/java-8-openjdk/security/java.security /usr/lib/jvm/java-8-openjdk-amd64/jre/lib/security/java.security; do
+            if [ -f "$sec" ]; then
+              sudo sed -i -E 's/(jdk\.tls\.disabledAlgorithms=.*)TLSv1,[[:space:]]*//g; s/(jdk\.tls\.disabledAlgorithms=.*)TLSv1\.1,[[:space:]]*//g' "$sec"
+              grep -n "jdk.tls.disabledAlgorithms" "$sec" || true
+            fi
+          done
+
       - name: Configure ccache
         run: |
           mkdir -p /home/runner/ccache
@@ -93,6 +102,10 @@ jobs:
           python --version
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug
+          if [ -f prebuilts/sdk/tools/jack-admin ]; then
+            ./prebuilts/sdk/tools/jack-admin kill-server || true
+          fi
+          rm -rf "${HOME}/.jack-server" "${HOME}/.jack-settings"
           mka otapackage -j$(nproc)
 
       - name: Upload ROM zip artifact
