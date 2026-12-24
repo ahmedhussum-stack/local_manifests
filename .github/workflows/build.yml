@@ -36,8 +36,8 @@ jobs:
 
       - name: Configure git and repo
         run: |
-          git config --global user.name "ahmed"
-          git config --global user.email "ahmed@users.noreply.github.com"
+          git config --global user.name "ahmedhussum-stack"
+          git config --global user.email "ahmedhussum-stack@users.noreply.github.com"
           mkdir -p ~/bin /home/runner/lineage
           curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
           chmod a+x ~/bin/repo
@@ -45,13 +45,13 @@ jobs:
           cd /home/runner/lineage
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
 
-      - name: Add local manifest for ahmed
+      - name: Add local manifest for ahmedhussum-stack
         run: |
           mkdir -p /home/runner/lineage/.repo/local_manifests
           cat << 'EOF' > /home/runner/lineage/.repo/local_manifests/roomservice.xml
           <?xml version="1.0" encoding="UTF-8"?>
           <manifest>
-            <project path="device/lenovo/K10a40" name="ahmed/android_device_lenovo_K10a40" remote="github" revision="lineage-15.1" />
+            <project path="device/lenovo/K10a40" name="ahmedhussum-stack/android_device_lenovo_K10a40" remote="github" revision="lineage-15.1" />
           </manifest>
           EOF
 
