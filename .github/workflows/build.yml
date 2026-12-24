@@ -1,145 +1,81 @@
-name: Build LineageOS 15.1 Go for K10a40
+name: Build LineageOS 15.1 Go (K10a40)
 
 on:
   workflow_dispatch:
-    inputs:
-      clean_out:
-        description: 'Run make clobber before building (true/false)'
-        required: false
-        default: 'false'
-        type: string
 
 jobs:
   build:
-    runs-on: ubuntu-22.04
+    runs-on: ubuntu-24.04
     steps:
-      - name: Checkout repository
+      - name: Checkout workflow repo
         uses: actions/checkout@v4
 
-      - name: Maximize disk space
+      - name: Free disk space
         run: |
-          sudo rm -rf /usr/share/dotnet /etc/apt/sources.list.d/* /usr/local/lib/android /opt/ghc /opt/hostedtoolcache/CodeQL
+          sudo rm -rf /usr/share/dotnet /etc/apt/sources.list.d/* /usr/local/lib/android /opt/ghc
           df -h
 
-      - name: Install build packages and OpenJDK 8
+      - name: Install build dependencies and legacy ncurses5
         run: |
+          sudo add-apt-repository -y universe || true
           sudo apt-get update
           sudo apt-get install -y --no-install-recommends \
-            adb bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
-            git git-lfs gnupg gperf imagemagick lib32ncurses5-dev lib32readline-dev \
-            lib32z1-dev libelf-dev liblz4-tool libncurses5-dev libsdl1.2-dev \
-            libssl-dev libxml2 libxml2-utils lzop pngcrush procps python3 python3-pip \
-            rsync schedtool squashfs-tools unzip xsltproc zip zlib1g-dev \
-            openjdk-8-jdk repo
-          sudo ln -sf /usr/lib/jvm/java-8-openjdk-amd64/bin/java /usr/bin/java
-          sudo ln -sf /usr/lib/jvm/java-8-openjdk-amd64/bin/javac /usr/bin/javac
-          java -version
+            bc bison build-essential ccache curl flex g++-multilib gcc-multilib \
+            git gnupg gperf imagemagick lib32ncurses-dev lib32readline-dev \
+            lib32z1-dev liblz4-tool libncurses-dev libsdl1.2-dev libssl-dev \
+            libwxgtk3.2-dev libxml2 libxml2-utils lzop pngcheck repo rsync \
+            schedtool squashfs-tools xsltproc zip zlib1g-dev openjdk-8-jdk python3
 
-      - name: Enable TLSv1/TLSv1.1 for OpenJDK 8 Jack server
-        run: |
-          for sec in \
-            /etc/java-8-openjdk/security/java.security \
-            /usr/lib/jvm/java-8-openjdk-amd64/jre/lib/security/java.security
-          do
-            if [ -f "$sec" ]; then
-              sudo sed -i -E 's/(jdk\.tls\.disabledAlgorithms=.*)TLSv1,[[:space:]]*//g; s/(jdk\.tls\.disabledAlgorithms=.*)TLSv1\.1,[[:space:]]*//g' "$sec"
-              grep -n "jdk.tls.disabledAlgorithms" "$sec" || true
-            fi
-          done
+          if ! sudo apt-get install -y --no-install-recommends libncurses5 libtinfo5; then
+            sudo apt-get install -y --no-install-recommends libncurses6 libtinfo6
+            sudo ln -sf /usr/lib/x86_64-linux-gnu/libncurses.so.6 /usr/lib/x86_64-linux-gnu/libncurses.so.5
+            sudo ln -sf /usr/lib/x86_64-linux-gnu/libtinfo.so.6 /usr/lib/x86_64-linux-gnu/libtinfo.so.5
+            sudo ldconfig
+          fi
+          ldconfig -p | grep libncurses.so.5
 
-      - name: Configure git identity
+      - name: Configure git and repo
         run: |
-          git config --global user.name "Lineage Builder"
-          git config --global user.email "builder@example.invalid"
-          git config --global color.ui false
-
-      - name: Initialize and sync LineageOS 15.1
-        run: |
-          mkdir -p "$HOME/lineage"
-          cd "$HOME/lineage"
+          git config --global user.name "ahmed"
+          git config --global user.email "ahmed@users.noreply.github.com"
+          mkdir -p ~/bin /home/runner/lineage
+          curl -s https://storage.googleapis.com/git-repo-downloads/repo > ~/bin/repo
+          chmod a+x ~/bin/repo
+          export PATH=~/bin:$PATH
+          cd /home/runner/lineage
           repo init -u https://github.com/LineageOS/android.git -b lineage-15.1 --depth=1
 
-          mkdir -p .repo/local_manifests
-          if [ -d "$GITHUB_WORKSPACE/local_manifests" ]; then
-            cp -f "$GITHUB_WORKSPACE/local_manifests/"*.xml .repo/local_manifests/ 2>/dev/null || true
-          fi
-          cp -f "$GITHUB_WORKSPACE/"*.xml .repo/local_manifests/ 2>/dev/null || true
+      - name: Add local manifest for ahmed
+        run: |
+          mkdir -p /home/runner/lineage/.repo/local_manifests
+          cat << 'EOF' > /home/runner/lineage/.repo/local_manifests/roomservice.xml
+          <?xml version="1.0" encoding="UTF-8"?>
+          <manifest>
+            <project path="device/lenovo/K10a40" name="ahmed/android_device_lenovo_K10a40" remote="github" revision="lineage-15.1" />
+          </manifest>
+          EOF
 
-          ls -la .repo/local_manifests/
-          repo sync -c -j"$(nproc --all)" --force-sync --no-clone-bundle --no-tags
+      - name: Sync source
+        run: |
+          export PATH=~/bin:$PATH
+          cd /home/runner/lineage
+          repo sync -c -j$(nproc --all) --force-sync --no-clone-bundle --no-tags
 
-      - name: Setup ccache
-        uses: actions/cache@v4
-        with:
-          path: ~/.ccache
-          key: ccache-los151-k10a40-${{ github.sha }}
-          restore-keys: |
-            ccache-los151-k10a40-
-            ccache-los151-
-
-      - name: Build LineageOS 15.1 Go for K10a40
+      - name: Build ROM
         env:
           USE_CCACHE: "1"
-          CCACHE_EXEC: "/usr/bin/ccache"
-          CCACHE_DIR: "/home/runner/.ccache"
-          ANDROID_JACK_VM_ARGS: "-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G"
-          JACK_SERVER_VM_ARGUMENTS: "-Dfile.encoding=UTF-8 -XX:+TieredCompilation -Xmx4G"
-          JAVA_HOME: "/usr/lib/jvm/java-8-openjdk-amd64"
+          CCACHE_EXEC: /usr/bin/ccache
+          WITH_SU: "true"
         run: |
-          cd "$HOME/lineage"
-
-          PREP_SCRIPT=""
-          for candidate in \
-            "$GITHUB_WORKSPACE/scripts/prep_k10a40.sh" \
-            "$GITHUB_WORKSPACE/prep_k10a40.sh" \
-            "$HOME/lineage/device/lenovo/K10a40/prep_k10a40.sh"
-          do
-            if [ -f "$candidate" ]; then
-              PREP_SCRIPT="$candidate"
-              break
-            fi
-          done
-
-          if [ -z "$PREP_SCRIPT" ]; then
-            echo "ERROR: prep_k10a40.sh not found in scripts/, workspace root, or device/lenovo/K10a40"
-            exit 1
-          fi
-
-          echo "Running prep script: $PREP_SCRIPT"
-          bash "$PREP_SCRIPT" "$HOME/lineage"
-
-          ccache -M 10G
-          set +e
+          cd /home/runner/lineage
+          ccache -M 20G
           source build/envsetup.sh
           lunch lineage_K10a40-userdebug
-          LUNCH_RC=$?
-          set -e
-          if [ "$LUNCH_RC" -ne 0 ]; then
-            echo "lunch failed with exit code $LUNCH_RC"
-            exit "$LUNCH_RC"
-          fi
-
-          if [ "${{ inputs.clean_out }}" = "true" ]; then
-            mka clobber
-          fi
-
-          if [ -f prebuilts/sdk/tools/jack-admin ]; then
-            ./prebuilts/sdk/tools/jack-admin kill-server || true
-          fi
-          rm -rf "$HOME/.jack-server" "$HOME/.jack-settings"
-
-          mka bacon -j"$(nproc --all)"
-
-      - name: Package flashable zip artifact
-        if: success()
-        run: |
-          mkdir -p "$GITHUB_WORKSPACE/artifact"
-          cp "$HOME/lineage/out/target/product/K10a40/"lineage-*.zip "$GITHUB_WORKSPACE/artifact/"
+          mka bacon
 
       - name: Upload ROM zip
-        if: success()
+        if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: lineage-15.1-K10a40-rom
-          path: artifact/lineage-*.zip
-          if-no-files-found: error
+          name: lineage-15.1-K10a40
+          path: /home/runner/lineage/out/target/product/K10a40/lineage-*.zip
